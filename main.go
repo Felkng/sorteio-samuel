@@ -58,6 +58,7 @@ func (s *Server) SetupRouter() *gin.Engine {
 
 	// Webhook do Mercado Pago (confirma pagamento de Payment e marca número como PAGO)
 	r.POST("/api/webhooks/mercadopago", s.handleWebhook)
+	r.POST("/", s.handleWebhook)
 
 	// Endpoints de Loja e Caixa (In-Person QR Code / Stores & POS)
 	r.POST("/api/stores", s.handleCreateStore)
