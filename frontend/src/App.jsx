@@ -96,7 +96,6 @@ export default function App() {
     const secs = seconds % 60;
     return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
   };
-  }, []);
 
   useEffect(() => {
     fetchNumbers();
