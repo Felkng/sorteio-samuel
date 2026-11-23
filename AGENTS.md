@@ -38,25 +38,32 @@ Sempre consulte os arquivos abaixo dentro de `docs/llm/` antes de modificar ou e
 
 - `GET /health` — Status do servidor e verificação das variáveis do `.env`.
 - `GET /api/numbers` — Lista os números do sorteio escolhidos e seus status (`pending`, `paid`).
-- `POST /api/orders/pix` — **(Orders API `/v1/orders`)** Reserva um número do sorteio e gera QR Code PIX dinâmico.
-- `GET /api/orders/:id` — Consulta status de uma Order diretamente na API do Mercado Pago e atualiza o número do sorteio se aprovado.
-- `POST /api/payments/pix` — **(Payments API `/v1/payments`)** Reserva um número do sorteio e gera QR Code PIX dinâmico.
+- `POST /api/payments/pix` — **(Payments API `/v1/payments`)** Reserva um número do sorteio por R$ 1,00 (exige email e whatsapp) e gera QR Code PIX dinâmico.
 - `GET /api/payments/:id` — Consulta status de um Payment diretamente na API do Mercado Pago e atualiza o número do sorteio se aprovado.
-- `POST /api/webhooks/mercadopago` — Recebe Webhooks do Mercado Pago (`order` ou `payment`), valida o status real na API do Mercado Pago e efetiva o número do sorteio como `paid`.
+- `POST /api/webhooks/mercadopago` — Recebe Webhooks do Mercado Pago, valida o status real na API oficial e efetiva o número do sorteio como `paid`.
 - `POST /api/stores` — Cria uma Loja (`Store`) no Mercado Pago (`POST /users/{USER_ID}/stores`).
 - `POST /api/pos` — Cria um Caixa (`POS`) vinculado a uma Loja no Mercado Pago (`POST /v2/pos`).
 
 ---
 
-## Comandos Rápidos
+## Comandos Rápidos (Makefile & Docker Compose)
 
 ```bash
-# Instalar dependências e atualizar go.sum
-go mod tidy
+# Subir aplicação completa (frontend na :3000 e backend na :8080)
+make up
 
-# Executar servidor em modo de desenvolvimento
-go run main.go
+# Construir / reconstruir containers
+make build
+
+# Acompanhar logs em tempo real
+make logs
 
 # Executar testes automatizados
-go test -v ./...
+make test
+
+# Parar containers
+make down
+
+# Ver todos os comandos disponíveis
+make help
 ```
