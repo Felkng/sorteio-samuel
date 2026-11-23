@@ -55,6 +55,21 @@ export default function App() {
   // Feedback Toast
   const [snackbarMessage, setSnackbarMessage] = useState('');
 
+  // Buscar os números
+  const fetchNumbers = useCallback(async () => {
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/numbers`);
+      if (res.ok) {
+        const data = await res.json();
+        setTickets(data.tickets || []);
+      }
+    } catch (err) {
+      console.error('Erro ao buscar números:', err);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
   // Contagem regressiva do modal de pagamento (3 minutos)
   useEffect(() => {
     let timer = null;
@@ -81,18 +96,6 @@ export default function App() {
     const secs = seconds % 60;
     return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
   };
-  const fetchNumbers = useCallback(async () => {
-    try {
-      const res = await fetch(`${API_BASE_URL}/api/numbers`);
-      if (res.ok) {
-        const data = await res.json();
-        setTickets(data.tickets || []);
-      }
-    } catch (err) {
-      console.error('Erro ao buscar números:', err);
-    } finally {
-      setLoading(false);
-    }
   }, []);
 
   useEffect(() => {
