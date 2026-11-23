@@ -23,8 +23,9 @@ type Ticket struct {
 	Number            int          `json:"number"`
 	Status            NumberStatus `json:"status"`
 	BuyerEmail        string       `json:"buyer_email"`
+	BuyerWhatsApp     string       `json:"buyer_whatsapp"`
 	Amount            float64      `json:"amount"`
-	APIType           string       `json:"api_type"` // "orders" ou "payments"
+	APIType           string       `json:"api_type"` // "payments"
 	TransactionID     string       `json:"transaction_id"`
 	ExternalReference string       `json:"external_reference"`
 	QRCode            string       `json:"qr_code,omitempty"`

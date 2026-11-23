@@ -23,55 +23,6 @@ func setupMockMPServer(t *testing.T) *httptest.Server {
 		}
 
 		switch {
-		case r.Method == http.MethodPost && r.URL.Path == "/v1/orders":
-			if r.Header.Get("X-Idempotency-Key") == "" {
-				w.WriteHeader(http.StatusBadRequest)
-				_, _ = w.Write([]byte(`{"message":"missing X-Idempotency-Key"}`))
-				return
-			}
-			var req mercadopago.CreateOrderRequest
-			_ = json.NewDecoder(r.Body).Decode(&req)
-
-			w.WriteHeader(http.StatusCreated)
-			resp := mercadopago.OrderResponse{
-				ID:                "ORD_TEST_42",
-				Type:              "online",
-				TotalAmount:       req.TotalAmount,
-				ExternalReference: req.ExternalReference,
-				Status:            "action_required",
-				StatusDetail:      "waiting_transfer",
-				Transactions: mercadopago.OrderTransactionsResponse{
-					Payments: []mercadopago.OrderPaymentResponse{
-						{
-							ID:           "PAY_TEST_42",
-							Amount:       req.TotalAmount,
-							Status:       "action_required",
-							StatusDetail: "waiting_transfer",
-							PaymentMethod: mercadopago.OrderPaymentMethod{
-								ID:           "pix",
-								Type:         "bank_transfer",
-								QRCode:       "00020126580014br.gov.bcb.pix.orders.42",
-								QRCodeBase64: "iVBORw0KGgoAAAANSUhEUg==",
-								TicketURL:    "https://www.mercadopago.com.br/payments/ORD_TEST_42/ticket",
-							},
-						},
-					},
-				},
-			}
-			_ = json.NewEncoder(w).Encode(resp)
-
-		case r.Method == http.MethodGet && r.URL.Path == "/v1/orders/ORD_TEST_42":
-			w.WriteHeader(http.StatusOK)
-			resp := mercadopago.OrderResponse{
-				ID:                "ORD_TEST_42",
-				Type:              "online",
-				TotalAmount:       "15.00",
-				ExternalReference: "raffle_number_42",
-				Status:            "processed",
-				StatusDetail:      "accredited",
-			}
-			_ = json.NewEncoder(w).Encode(resp)
-
 		case r.Method == http.MethodPost && r.URL.Path == "/v1/payments":
 			var req mercadopago.CreatePixPaymentRequest
 			_ = json.NewDecoder(r.Body).Decode(&req)
@@ -102,7 +53,7 @@ func setupMockMPServer(t *testing.T) *httptest.Server {
 				ID:                99887766,
 				Status:            "approved",
 				StatusDetail:      "accredited",
-				TransactionAmount: 20.00,
+				TransactionAmount: 1.00,
 				PaymentMethodID:   "pix",
 				ExternalReference: "raffle_number_77",
 			}
@@ -122,7 +73,7 @@ func setupMockMPServer(t *testing.T) *httptest.Server {
 	}))
 }
 
-func TestPixOrdersAndPaymentsAndWebhookFlow(t *testing.T) {
+func TestPixPaymentsAndWebhookFlow(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	mockMP := setupMockMPServer(t)
 	defer mockMP.Close()
@@ -134,19 +85,19 @@ func TestPixOrdersAndPaymentsAndWebhookFlow(t *testing.T) {
 	srv := NewServer(mpClient, raffleStore)
 	router := srv.SetupRouter()
 
-	// 1. Escolher o número 42 usando a nova Orders API (/api/orders/pix)
-	orderReqBody := `{"number": 42, "amount": 15.00, "email": "samuel@exemplo.com"}`
-	req1 := httptest.NewRequest(http.MethodPost, "/api/orders/pix", bytes.NewBufferString(orderReqBody))
-	req1.Header.Set("Content-Type", "application/json")
-	w1 := httptest.NewRecorder()
-	router.ServeHTTP(w1, req1)
+	// 1. Escolher o número 77 com E-mail e WhatsApp usando POST /api/payments/pix
+	payReqBody := `{"number": 77, "email": "participante@exemplo.com", "whatsapp": "11999998888"}`
+	req := httptest.NewRequest(http.MethodPost, "/api/payments/pix", bytes.NewBufferString(payReqBody))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, req)
 
-	if w1.Code != http.StatusCreated {
-		t.Fatalf("esperava status 201 no POST /api/orders/pix, recebeu %d: %s", w1.Code, w1.Body.String())
+	if w.Code != http.StatusCreated {
+		t.Fatalf("esperava status 201 no POST /api/payments/pix, recebeu %d: %s", w.Code, w.Body.String())
 	}
 
-	// Tentar escolher o mesmo número 42 novamente deve retornar 409 Conflict
-	reqDuplicate := httptest.NewRequest(http.MethodPost, "/api/orders/pix", bytes.NewBufferString(orderReqBody))
+	// Tentar escolher o mesmo número 77 novamente deve retornar 409 Conflict
+	reqDuplicate := httptest.NewRequest(http.MethodPost, "/api/payments/pix", bytes.NewBufferString(payReqBody))
 	reqDuplicate.Header.Set("Content-Type", "application/json")
 	wDup := httptest.NewRecorder()
 	router.ServeHTTP(wDup, reqDuplicate)
@@ -154,40 +105,18 @@ func TestPixOrdersAndPaymentsAndWebhookFlow(t *testing.T) {
 		t.Fatalf("esperava status 409 ao reservar número já pendente, recebeu %d", wDup.Code)
 	}
 
-	// 2. Simular o Webhook do Mercado Pago confirmando a Order ORD_TEST_42
-	webhookOrderBody := `{"action": "order.processed", "type": "order", "data": {"id": "ORD_TEST_42"}}`
-	reqWebhook1 := httptest.NewRequest(http.MethodPost, "/api/webhooks/mercadopago", bytes.NewBufferString(webhookOrderBody))
-	reqWebhook1.Header.Set("Content-Type", "application/json")
-	wWebhook1 := httptest.NewRecorder()
-	router.ServeHTTP(wWebhook1, reqWebhook1)
-
-	if wWebhook1.Code != http.StatusOK {
-		t.Fatalf("esperava status 200 no webhook de order, recebeu %d: %s", wWebhook1.Code, wWebhook1.Body.String())
-	}
-
-	// 3. Escolher o número 77 usando a Payments API (/api/payments/pix)
-	payReqBody := `{"number": 77, "amount": 20.00, "email": "participante@exemplo.com"}`
-	req2 := httptest.NewRequest(http.MethodPost, "/api/payments/pix", bytes.NewBufferString(payReqBody))
-	req2.Header.Set("Content-Type", "application/json")
-	w2 := httptest.NewRecorder()
-	router.ServeHTTP(w2, req2)
-
-	if w2.Code != http.StatusCreated {
-		t.Fatalf("esperava status 201 no POST /api/payments/pix, recebeu %d: %s", w2.Code, w2.Body.String())
-	}
-
-	// 4. Simular o Webhook do Mercado Pago confirmando o Payment 99887766
+	// 2. Simular o Webhook do Mercado Pago confirmando o Payment 99887766
 	webhookPayBody := `{"action": "payment.updated", "type": "payment", "data": {"id": "99887766"}}`
-	reqWebhook2 := httptest.NewRequest(http.MethodPost, "/api/webhooks/mercadopago", bytes.NewBufferString(webhookPayBody))
-	reqWebhook2.Header.Set("Content-Type", "application/json")
-	wWebhook2 := httptest.NewRecorder()
-	router.ServeHTTP(wWebhook2, reqWebhook2)
+	reqWebhook := httptest.NewRequest(http.MethodPost, "/api/webhooks/mercadopago", bytes.NewBufferString(webhookPayBody))
+	reqWebhook.Header.Set("Content-Type", "application/json")
+	wWebhook := httptest.NewRecorder()
+	router.ServeHTTP(wWebhook, reqWebhook)
 
-	if wWebhook2.Code != http.StatusOK {
-		t.Fatalf("esperava status 200 no webhook de payment, recebeu %d: %s", wWebhook2.Code, wWebhook2.Body.String())
+	if wWebhook.Code != http.StatusOK {
+		t.Fatalf("esperava status 200 no webhook de payment, recebeu %d: %s", wWebhook.Code, wWebhook.Body.String())
 	}
 
-	// 5. Verificar em GET /api/numbers se ambos os números (42 e 77) estão com status "paid"
+	// 3. Verificar em GET /api/numbers se o número 77 está com status "paid" e R$ 1,00
 	reqList := httptest.NewRequest(http.MethodGet, "/api/numbers", nil)
 	wList := httptest.NewRecorder()
 	router.ServeHTTP(wList, reqList)
@@ -199,16 +128,21 @@ func TestPixOrdersAndPaymentsAndWebhookFlow(t *testing.T) {
 		t.Fatalf("erro ao decodificar /api/numbers: %v", err)
 	}
 
-	if len(listResp.Tickets) != 2 {
-		t.Fatalf("esperava 2 números confirmados, encontrou %d", len(listResp.Tickets))
+	if len(listResp.Tickets) != 1 {
+		t.Fatalf("esperava 1 número confirmado, encontrou %d", len(listResp.Tickets))
 	}
-	for _, tk := range listResp.Tickets {
-		if tk.Status != raffle.StatusPaid {
-			t.Errorf("esperava número %d com status 'paid', mas está '%s'", tk.Number, tk.Status)
-		}
+	tk := listResp.Tickets[0]
+	if tk.Number != 77 || tk.Status != raffle.StatusPaid {
+		t.Errorf("esperava número 77 com status 'paid', mas obteve: %+v", tk)
+	}
+	if tk.Amount != 1.00 {
+		t.Errorf("esperava valor de 1.00, mas obteve %f", tk.Amount)
+	}
+	if tk.BuyerWhatsApp != "11999998888" {
+		t.Errorf("esperava whatsapp '11999998888', obteve '%s'", tk.BuyerWhatsApp)
 	}
 
-	// 6. Testar criação de Loja (POST /api/stores com payload padrão)
+	// 4. Testar criação de Loja (POST /api/stores)
 	reqStore := httptest.NewRequest(http.MethodPost, "/api/stores", nil)
 	wStore := httptest.NewRecorder()
 	router.ServeHTTP(wStore, reqStore)

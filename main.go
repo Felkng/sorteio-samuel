@@ -17,10 +17,9 @@ import (
 )
 
 type ChooseNumberPixRequest struct {
-	Number      int     `json:"number" binding:"required,gt=0"`
-	Amount      float64 `json:"amount"`
-	Email       string  `json:"email" binding:"required,email"`
-	Description string  `json:"description"`
+	Number   int    `json:"number" binding:"required,gt=0"`
+	Email    string `json:"email" binding:"required,email"`
+	WhatsApp string `json:"whatsapp" binding:"required"`
 }
 
 type Server struct {
@@ -38,21 +37,29 @@ func NewServer(mpClient *mercadopago.Client, raffleStore *raffle.Store) *Server 
 func (s *Server) SetupRouter() *gin.Engine {
 	r := gin.Default()
 
+	// Middleware de CORS para permitir requisições do frontend React
+	r.Use(func(c *gin.Context) {
+		c.Writer.Header().Set("Access-Control-Allow-Origin", "*")
+		c.Writer.Header().Set("Access-Control-Allow-Methods", "POST, GET, OPTIONS, PUT, DELETE")
+		c.Writer.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Requested-With")
+		if c.Request.Method == http.MethodOptions {
+			c.AbortWithStatus(http.StatusNoContent)
+			return
+		}
+		c.Next()
+	})
+
 	r.GET("/health", s.handleHealth)
 	r.GET("/api/numbers", s.handleListNumbers)
 
-	// 1. Checkout Transparente via Nova Orders API (/v1/orders) — Recomendado pelo Mercado Pago
-	r.POST("/api/orders/pix", s.handleCreatePixOrder)
-	r.GET("/api/orders/:id", s.handleGetOrderStatus)
-
-	// 2. Checkout Transparente via Payments API (/v1/payments)
+	// Checkout Transparente via Payments API (/v1/payments)
 	r.POST("/api/payments/pix", s.handleCreatePixPayment)
 	r.GET("/api/payments/:id", s.handleGetPaymentStatus)
 
-	// 3. Webhook Unificado do Mercado Pago (confirma pagamento de Order ou Payment e marca número como PAGO)
+	// Webhook do Mercado Pago (confirma pagamento de Payment e marca número como PAGO)
 	r.POST("/api/webhooks/mercadopago", s.handleWebhook)
 
-	// 4. Endpoints de Loja e Caixa (In-Person QR Code / Stores & POS)
+	// Endpoints de Loja e Caixa (In-Person QR Code / Stores & POS)
 	r.POST("/api/stores", s.handleCreateStore)
 	r.POST("/api/pos", s.handleCreatePOS)
 
@@ -74,90 +81,6 @@ func (s *Server) handleListNumbers(c *gin.Context) {
 	})
 }
 
-func (s *Server) handleCreatePixOrder(c *gin.Context) {
-	var req ChooseNumberPixRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-		return
-	}
-
-	if err := s.raffleStore.CheckAvailable(req.Number); err != nil {
-		c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
-		return
-	}
-
-	if req.Amount <= 0 {
-		req.Amount = 10.00
-	}
-	if req.Description == "" {
-		req.Description = fmt.Sprintf("Sorteio Online - Número %d", req.Number)
-	}
-
-	extRef := raffle.FormatExternalReference(req.Number)
-	orderResp, rawBody, status, err := s.mpClient.CreatePixOrder(
-		c.Request.Context(),
-		req.Amount,
-		req.Email,
-		extRef,
-		req.Description,
-	)
-	if err != nil {
-		if len(rawBody) > 0 {
-			c.Data(status, "application/json", rawBody)
-			return
-		}
-		c.JSON(http.StatusBadGateway, gin.H{"error": err.Error()})
-		return
-	}
-
-	qrCode, qrCodeBase64, ticketURL := orderResp.ExtractPIXData()
-	ticket, err := s.raffleStore.ReservePending(raffle.Ticket{
-		Number:            req.Number,
-		BuyerEmail:        req.Email,
-		Amount:            req.Amount,
-		APIType:           "orders",
-		TransactionID:     orderResp.ID,
-		ExternalReference: extRef,
-		QRCode:            qrCode,
-		QRCodeBase64:      qrCodeBase64,
-		TicketURL:         ticketURL,
-	})
-	if err != nil {
-		c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
-		return
-	}
-
-	c.JSON(status, gin.H{
-		"message":       "Número reservado! Realize o pagamento via PIX para confirmar.",
-		"ticket":        ticket,
-		"mp_order_data": orderResp,
-	})
-}
-
-func (s *Server) handleGetOrderStatus(c *gin.Context) {
-	orderID := c.Param("id")
-	orderResp, rawBody, status, err := s.mpClient.GetOrder(c.Request.Context(), orderID)
-	if err != nil {
-		if len(rawBody) > 0 {
-			c.Data(status, "application/json", rawBody)
-			return
-		}
-		c.JSON(http.StatusBadGateway, gin.H{"error": err.Error()})
-		return
-	}
-
-	var updatedTicket *raffle.Ticket
-	if orderResp.IsPaid() {
-		updatedTicket, _ = s.raffleStore.MarkAsPaid(orderResp.ID, orderResp.ExternalReference)
-	}
-
-	c.JSON(http.StatusOK, gin.H{
-		"is_paid":       orderResp.IsPaid(),
-		"ticket":        updatedTicket,
-		"mp_order_data": orderResp,
-	})
-}
-
 func (s *Server) handleCreatePixPayment(c *gin.Context) {
 	var req ChooseNumberPixRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -170,20 +93,17 @@ func (s *Server) handleCreatePixPayment(c *gin.Context) {
 		return
 	}
 
-	if req.Amount <= 0 {
-		req.Amount = 10.00
-	}
-	if req.Description == "" {
-		req.Description = fmt.Sprintf("Sorteio Online - Número %d", req.Number)
-	}
+	// Valor fixo por cota: R$ 1,00
+	amount := 1.00
+	description := fmt.Sprintf("Sorteio Samuel - Bilhete #%d", req.Number)
 
 	extRef := raffle.FormatExternalReference(req.Number)
 	payResp, rawBody, status, err := s.mpClient.CreatePixPayment(
 		c.Request.Context(),
-		req.Amount,
+		amount,
 		req.Email,
 		extRef,
-		req.Description,
+		description,
 	)
 	if err != nil {
 		if len(rawBody) > 0 {
@@ -199,7 +119,8 @@ func (s *Server) handleCreatePixPayment(c *gin.Context) {
 	ticket, err := s.raffleStore.ReservePending(raffle.Ticket{
 		Number:            req.Number,
 		BuyerEmail:        req.Email,
-		Amount:            req.Amount,
+		BuyerWhatsApp:     req.WhatsApp,
+		Amount:            amount,
 		APIType:           "payments",
 		TransactionID:     txID,
 		ExternalReference: extRef,
