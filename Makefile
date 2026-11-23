@@ -1,7 +1,8 @@
-.PHONY: help up down build test logs logs-backend logs-frontend restart clean dev-backend
+.PHONY: help up down build test logs logs-backend logs-frontend restart clean dev-backend tunnel
 
 # Variáveis
 DOCKER_COMPOSE = docker compose
+NGROK_DOMAIN = cleora-noncongratulatory-effortfully.ngrok-free.dev
 
 help: ## Exibe este menu de ajuda com os comandos disponíveis
 	@echo "Comandos disponíveis no Makefile:"
@@ -32,6 +33,9 @@ test: ## Executa todos os testes automatizados do backend em Go (go test -v ./..
 
 dev-backend: ## Executa o backend diretamente no host sem Docker (go run main.go)
 	go run main.go
+
+tunnel: ## Inicia o túnel ngrok apontando para a porta 8080 do backend
+	ngrok http 8080 --url https://$(NGROK_DOMAIN)
 
 clean: ## Limpa binários e arquivos temporários de compilação
 	rm -f server main
