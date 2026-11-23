@@ -1,0 +1,14 @@
+# Binários e builds
+sorteio_samuel
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+
+# Variáveis de ambiente com credenciais sensíveis
+.env
+.env.local
+.env.*.local
