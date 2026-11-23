@@ -206,7 +206,12 @@ func (s *Server) handleWebhook(c *gin.Context) {
 	if eventType == "order" || strings.HasPrefix(resourceID, "ORD") {
 		orderResp, _, status, err := s.mpClient.GetOrder(c.Request.Context(), resourceID)
 		if err != nil {
-			c.JSON(status, gin.H{"error": fmt.Sprintf("failed to verify order %s: %v", resourceID, err)})
+			log.Printf("[Webhook MercadoPago] Aviso ao consultar order %s: %v (status %d)", resourceID, err, status)
+			// Sempre responder 200 OK para o Mercado Pago em testes/simulações para evitar retries infinitos
+			c.JSON(http.StatusOK, gin.H{
+				"status": "received",
+				"notice": fmt.Sprintf("order %s not found in MP API: %v", resourceID, err),
+			})
 			return
 		}
 
@@ -232,7 +237,12 @@ func (s *Server) handleWebhook(c *gin.Context) {
 	// Default: Payment notification (/v1/payments/{id})
 	payResp, _, status, err := s.mpClient.GetPayment(c.Request.Context(), resourceID)
 	if err != nil {
-		c.JSON(status, gin.H{"error": fmt.Sprintf("failed to verify payment %s: %v", resourceID, err)})
+		log.Printf("[Webhook MercadoPago] Aviso ao consultar payment %s: %v (status %d)", resourceID, err, status)
+		// Sempre responder 200 OK para o Mercado Pago (especialmente no botão de "Testar" do painel que envia id fictício 123456)
+		c.JSON(http.StatusOK, gin.H{
+			"status": "received",
+			"notice": fmt.Sprintf("payment %s not found in MP API: %v", resourceID, err),
+		})
 		return
 	}
 
