@@ -12,3 +12,7 @@ sorteio_samuel
 .env
 .env.local
 .env.*.local
+
+# Banco de dados SQLite persistente
+data/*.db
+data/*.db-*

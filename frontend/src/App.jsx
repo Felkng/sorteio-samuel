@@ -49,11 +49,38 @@ export default function App() {
   const [openQrDialog, setOpenQrDialog] = useState(false);
   const [paymentData, setPaymentData] = useState(null);
   const [isPaidSuccess, setIsPaidSuccess] = useState(false);
+  const [timeLeft, setTimeLeft] = useState(180); // 3 minutos = 180 segundos
+  const [isExpired, setIsExpired] = useState(false);
 
   // Feedback Toast
   const [snackbarMessage, setSnackbarMessage] = useState('');
 
-  // Buscar os números
+  // Contagem regressiva do modal de pagamento (3 minutos)
+  useEffect(() => {
+    let timer = null;
+    if (openQrDialog && !isPaidSuccess && !isExpired) {
+      timer = setInterval(() => {
+        setTimeLeft((prev) => {
+          if (prev <= 1) {
+            setIsExpired(true);
+            clearInterval(timer);
+            fetchNumbers();
+            return 0;
+          }
+          return prev - 1;
+        });
+      }, 1000);
+    }
+    return () => {
+      if (timer) clearInterval(timer);
+    };
+  }, [openQrDialog, isPaidSuccess, isExpired, fetchNumbers]);
+
+  const formatTimer = (seconds) => {
+    const mins = Math.floor(seconds / 60);
+    const secs = seconds % 60;
+    return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  };
   const fetchNumbers = useCallback(async () => {
     try {
       const res = await fetch(`${API_BASE_URL}/api/numbers`);
@@ -166,6 +193,8 @@ export default function App() {
       setOpenReserveDialog(false);
       setPaymentData(data);
       setIsPaidSuccess(false);
+      setTimeLeft(180);
+      setIsExpired(false);
       setOpenQrDialog(true);
       fetchNumbers();
     } catch (err) {
@@ -391,6 +420,22 @@ export default function App() {
               <Typography variant="body2" color="text.secondary" gutterBottom>
                 Escaneie o QR Code abaixo com o aplicativo do seu banco:
               </Typography>
+
+              {/* Cronômetro Regressivo de 3 Minutos */}
+              <Box my={1.5}>
+                {isExpired ? (
+                  <Alert severity="error">
+                    <strong>Tempo de reserva esgotado (3 minutos).</strong> O bilhete foi liberado para outros participantes.
+                  </Alert>
+                ) : (
+                  <Chip
+                    icon={<HourglassEmptyIcon />}
+                    label={`Tempo restante para pagar: ${formatTimer(timeLeft)}`}
+                    color={timeLeft <= 30 ? 'error' : 'warning'}
+                    sx={{ fontWeight: 'bold', fontSize: '0.9rem', py: 2, px: 1 }}
+                  />
+                )}
+              </Box>
 
               {/* Renderização do QR Code */}
               {paymentData?.ticket?.qr_code_base64 && (

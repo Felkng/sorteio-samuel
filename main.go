@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -8,7 +9,9 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"time"
 
+	"sorteio_samuel/internal/database"
 	"sorteio_samuel/internal/mercadopago"
 	"sorteio_samuel/internal/raffle"
 
@@ -23,14 +26,14 @@ type ChooseNumberPixRequest struct {
 }
 
 type Server struct {
-	mpClient    *mercadopago.Client
-	raffleStore *raffle.Store
+	mpClient   *mercadopago.Client
+	raffleRepo raffle.Repository
 }
 
-func NewServer(mpClient *mercadopago.Client, raffleStore *raffle.Store) *Server {
+func NewServer(mpClient *mercadopago.Client, raffleRepo raffle.Repository) *Server {
 	return &Server{
-		mpClient:    mpClient,
-		raffleStore: raffleStore,
+		mpClient:   mpClient,
+		raffleRepo: raffleRepo,
 	}
 }
 
@@ -77,8 +80,13 @@ func (s *Server) handleHealth(c *gin.Context) {
 }
 
 func (s *Server) handleListNumbers(c *gin.Context) {
+	tickets, err := s.raffleRepo.ListTickets(c.Request.Context())
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
 	c.JSON(http.StatusOK, gin.H{
-		"tickets": s.raffleStore.ListAll(),
+		"tickets": tickets,
 	})
 }
 
@@ -89,21 +97,22 @@ func (s *Server) handleCreatePixPayment(c *gin.Context) {
 		return
 	}
 
-	if err := s.raffleStore.CheckAvailable(req.Number); err != nil {
+	// Reserva transacional no banco com TTL de 3 minutos
+	ttl := 3 * time.Minute
+	amount := 1.00 // Cota fixa R$ 1,00
+
+	reservation, err := s.raffleRepo.CheckAndReserve(c.Request.Context(), req.Number, req.Email, req.WhatsApp, amount, ttl)
+	if err != nil {
 		c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
 		return
 	}
 
-	// Valor fixo por cota: R$ 1,00
-	amount := 1.00
 	description := fmt.Sprintf("Sorteio Samuel - Bilhete #%d", req.Number)
-
-	extRef := raffle.FormatExternalReference(req.Number)
 	payResp, rawBody, status, err := s.mpClient.CreatePixPayment(
 		c.Request.Context(),
 		amount,
 		req.Email,
-		extRef,
+		reservation.ExternalReference,
 		description,
 	)
 	if err != nil {
@@ -117,26 +126,25 @@ func (s *Server) handleCreatePixPayment(c *gin.Context) {
 
 	txID := fmt.Sprintf("%d", payResp.ID)
 	txData := payResp.PointOfInteraction.TransactionData
-	ticket, err := s.raffleStore.ReservePending(raffle.Ticket{
-		Number:            req.Number,
-		BuyerEmail:        req.Email,
-		BuyerWhatsApp:     req.WhatsApp,
-		Amount:            amount,
-		APIType:           "payments",
-		TransactionID:     txID,
-		ExternalReference: extRef,
-		QRCode:            txData.QRCode,
-		QRCodeBase64:      txData.QRCodeBase64,
-		TicketURL:         txData.TicketURL,
-	})
-	if err != nil {
-		c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
-		return
-	}
+
+	// Atualiza os dados de pagamento (QR code) na reserva
+	_ = s.raffleRepo.SavePaymentInfo(
+		c.Request.Context(),
+		reservation.ID,
+		txID,
+		txData.QRCode,
+		txData.QRCodeBase64,
+		txData.TicketURL,
+	)
+
+	reservation.TransactionID = txID
+	reservation.QRCode = txData.QRCode
+	reservation.QRCodeBase64 = txData.QRCodeBase64
+	reservation.TicketURL = txData.TicketURL
 
 	c.JSON(status, gin.H{
-		"message":         "Número reservado! Realize o pagamento via PIX para confirmar.",
-		"ticket":          ticket,
+		"message":         "Número reservado por 3 minutos! Realize o pagamento via PIX para confirmar.",
+		"ticket":          reservation,
 		"mp_payment_data": payResp,
 	})
 }
@@ -153,15 +161,15 @@ func (s *Server) handleGetPaymentStatus(c *gin.Context) {
 		return
 	}
 
-	var updatedTicket *raffle.Ticket
+	var updatedRes *raffle.Reservation
 	if payResp.IsPaid() {
 		txID := fmt.Sprintf("%d", payResp.ID)
-		updatedTicket, _ = s.raffleStore.MarkAsPaid(txID, payResp.ExternalReference)
+		updatedRes, _ = s.raffleRepo.ConfirmPayment(c.Request.Context(), txID, payResp.ExternalReference)
 	}
 
 	c.JSON(http.StatusOK, gin.H{
 		"is_paid":         payResp.IsPaid(),
-		"ticket":          updatedTicket,
+		"ticket":          updatedRes,
 		"mp_payment_data": payResp,
 	})
 }
@@ -170,13 +178,17 @@ func (s *Server) handleWebhook(c *gin.Context) {
 	var notif mercadopago.WebhookNotification
 	_ = c.ShouldBindJSON(&notif)
 
-	// Suporte tanto para body JSON quanto para query params (?data.id=...&type=...)
 	resourceID := notif.Data.ID
 	if resourceID == "" {
 		resourceID = c.Query("data.id")
 	}
 	if resourceID == "" {
 		resourceID = c.Query("id")
+	}
+
+	if resourceID == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "missing data.id in webhook notification"})
+		return
 	}
 
 	eventType := notif.Type
@@ -187,59 +199,14 @@ func (s *Server) handleWebhook(c *gin.Context) {
 		eventType = c.Query("type")
 	}
 	if eventType == "" {
-		eventType = c.Query("topic")
-	}
-	if eventType == "" {
-		if strings.HasPrefix(notif.Action, "order.") || strings.HasPrefix(resourceID, "ORD") {
-			eventType = "order"
-		} else {
-			eventType = "payment"
-		}
-	}
-
-	if resourceID == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "missing data.id in webhook notification"})
-		return
+		eventType = "payment"
 	}
 
 	log.Printf("[Webhook MercadoPago] Recebido type=%s action=%s id=%s", eventType, notif.Action, resourceID)
 
-	if eventType == "order" || strings.HasPrefix(resourceID, "ORD") {
-		orderResp, _, status, err := s.mpClient.GetOrder(c.Request.Context(), resourceID)
-		if err != nil {
-			log.Printf("[Webhook MercadoPago] Aviso ao consultar order %s: %v (status %d)", resourceID, err, status)
-			// Sempre responder 200 OK para o Mercado Pago em testes/simulações para evitar retries infinitos
-			c.JSON(http.StatusOK, gin.H{
-				"status": "received",
-				"notice": fmt.Sprintf("order %s not found in MP API: %v", resourceID, err),
-			})
-			return
-		}
-
-		if orderResp.IsPaid() {
-			ticket, found := s.raffleStore.MarkAsPaid(orderResp.ID, orderResp.ExternalReference)
-			c.JSON(http.StatusOK, gin.H{
-				"status":       "confirmed",
-				"type":         "order",
-				"number_found": found,
-				"ticket":       ticket,
-			})
-			return
-		}
-
-		c.JSON(http.StatusOK, gin.H{
-			"status":    "received_not_paid_yet",
-			"type":      "order",
-			"mp_status": orderResp.Status,
-		})
-		return
-	}
-
-	// Default: Payment notification (/v1/payments/{id})
 	payResp, _, status, err := s.mpClient.GetPayment(c.Request.Context(), resourceID)
 	if err != nil {
 		log.Printf("[Webhook MercadoPago] Aviso ao consultar payment %s: %v (status %d)", resourceID, err, status)
-		// Sempre responder 200 OK para o Mercado Pago (especialmente no botão de "Testar" do painel que envia id fictício 123456)
 		c.JSON(http.StatusOK, gin.H{
 			"status": "received",
 			"notice": fmt.Sprintf("payment %s not found in MP API: %v", resourceID, err),
@@ -249,12 +216,12 @@ func (s *Server) handleWebhook(c *gin.Context) {
 
 	if payResp.IsPaid() {
 		txID := fmt.Sprintf("%d", payResp.ID)
-		ticket, found := s.raffleStore.MarkAsPaid(txID, payResp.ExternalReference)
+		reservation, err := s.raffleRepo.ConfirmPayment(c.Request.Context(), txID, payResp.ExternalReference)
 		c.JSON(http.StatusOK, gin.H{
 			"status":       "confirmed",
 			"type":         "payment",
-			"number_found": found,
-			"ticket":       ticket,
+			"confirmed":    err == nil,
+			"reservation":  reservation,
 		})
 		return
 	}
@@ -329,16 +296,37 @@ func main() {
 		port = "8080"
 	}
 
+	dbPath := os.Getenv("DB_PATH")
+	if dbPath == "" {
+		dbPath = "./data/sorteio.db"
+	}
+
+	repo, err := database.NewSQLiteRepository(dbPath)
+	if err != nil {
+		log.Fatalf("Erro ao inicializar banco de dados SQLite: %v", err)
+	}
+	defer repo.Close()
+
+	// Background worker para expirar reservas após 3 minutos
+	go func() {
+		ticker := time.NewTicker(30 * time.Second)
+		defer ticker.Stop()
+		for range ticker.C {
+			if count, err := repo.ExpireOldReservations(context.Background()); err == nil && count > 0 {
+				log.Printf("[Worker TTL] %d reservas expiradas foram liberadas para novos compradores.", count)
+			}
+		}
+	}()
+
 	accessToken := os.Getenv("MP_ACCESS_TOKEN")
 	userID := os.Getenv("MP_USER_ID")
 	webhookURL := os.Getenv("MP_WEBHOOK_URL")
 
 	mpClient := mercadopago.NewClient(accessToken, userID, webhookURL)
-	raffleStore := raffle.NewStore()
-	srv := NewServer(mpClient, raffleStore)
+	srv := NewServer(mpClient, repo)
 
 	router := srv.SetupRouter()
-	log.Printf("Servidor Sorteio Online iniciado na porta :%s", port)
+	log.Printf("Servidor Sorteio Online iniciado na porta :%s (Banco: %s)", port, dbPath)
 	if err := router.Run(":" + port); err != nil {
 		log.Fatalf("Erro ao iniciar servidor Gin: %v", err)
 	}

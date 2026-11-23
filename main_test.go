@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"testing"
 
+	"sorteio_samuel/internal/database"
 	"sorteio_samuel/internal/mercadopago"
 	"sorteio_samuel/internal/raffle"
 
@@ -81,8 +83,15 @@ func TestPixPaymentsAndWebhookFlow(t *testing.T) {
 	mpClient := mercadopago.NewClient("APP_USR-TEST-TOKEN", "123456", "https://example.com/api/webhooks/mercadopago")
 	mpClient.BaseURL = mockMP.URL
 
-	raffleStore := raffle.NewStore()
-	srv := NewServer(mpClient, raffleStore)
+	tmpDir := t.TempDir()
+	dbPath := filepath.Join(tmpDir, "test.db")
+	repo, err := database.NewSQLiteRepository(dbPath)
+	if err != nil {
+		t.Fatalf("erro ao criar repo sqlite: %v", err)
+	}
+	defer repo.Close()
+
+	srv := NewServer(mpClient, repo)
 	router := srv.SetupRouter()
 
 	// 1. Escolher o número 77 com E-mail e WhatsApp usando POST /api/payments/pix
@@ -116,30 +125,35 @@ func TestPixPaymentsAndWebhookFlow(t *testing.T) {
 		t.Fatalf("esperava status 200 no webhook de payment, recebeu %d: %s", wWebhook.Code, wWebhook.Body.String())
 	}
 
-	// 3. Verificar em GET /api/numbers se o número 77 está com status "paid" e R$ 1,00
+	// 3. Verificar em GET /api/numbers se o número 77 está com status "paid"
 	reqList := httptest.NewRequest(http.MethodGet, "/api/numbers", nil)
 	wList := httptest.NewRecorder()
 	router.ServeHTTP(wList, reqList)
 
 	var listResp struct {
-		Tickets []raffle.Ticket `json:"tickets"`
+		Tickets []raffle.TicketView `json:"tickets"`
 	}
 	if err := json.Unmarshal(wList.Body.Bytes(), &listResp); err != nil {
 		t.Fatalf("erro ao decodificar /api/numbers: %v", err)
 	}
 
-	if len(listResp.Tickets) != 1 {
-		t.Fatalf("esperava 1 número confirmado, encontrou %d", len(listResp.Tickets))
+	found77 := false
+	for _, tk := range listResp.Tickets {
+		if tk.Number == 77 {
+			found77 = true
+			if tk.Status != raffle.StatusPaid {
+				t.Errorf("esperava número 77 com status 'paid', mas obteve: %+v", tk)
+			}
+			if tk.Amount != 1.00 {
+				t.Errorf("esperava valor de 1.00, mas obteve %f", tk.Amount)
+			}
+			if tk.BuyerWhatsApp != "11999998888" {
+				t.Errorf("esperava whatsapp '11999998888', obteve '%s'", tk.BuyerWhatsApp)
+			}
+		}
 	}
-	tk := listResp.Tickets[0]
-	if tk.Number != 77 || tk.Status != raffle.StatusPaid {
-		t.Errorf("esperava número 77 com status 'paid', mas obteve: %+v", tk)
-	}
-	if tk.Amount != 1.00 {
-		t.Errorf("esperava valor de 1.00, mas obteve %f", tk.Amount)
-	}
-	if tk.BuyerWhatsApp != "11999998888" {
-		t.Errorf("esperava whatsapp '11999998888', obteve '%s'", tk.BuyerWhatsApp)
+	if !found77 {
+		t.Fatalf("número 77 não foi encontrado na listagem")
 	}
 
 	// 4. Testar criação de Loja (POST /api/stores)
