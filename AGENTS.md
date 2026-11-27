@@ -6,9 +6,21 @@ Este repositório contém o backend em **Go (Golang)** com **Gin Web Framework**
 
 ---
 
-## Mapa da Documentação para LLMs (`docs/llm/`)
+## Mapa da Documentação para LLMs (`docs/llm/` e `docs/business/`)
 
-Sempre consulte os arquivos abaixo dentro de `docs/llm/` antes de modificar ou expandir o projeto:
+Sempre consulte os arquivos abaixo antes de modificar ou expandir o projeto:
+
+### Regras de Negócio, Requisitos e Roadmap (`docs/business/`)
+1. [docs/business/01-regras-de-negocio.md](docs/business/01-regras-de-negocio.md)
+   - Catálogo oficial das regras de negócio (`RN-01` a `RN-12`): Landing Page (história do Samuel com links externos), multi-sorteios (faixa fixa e faixa ilimitada automática), autenticação (CPF ou E-mail + Senha), comprovantes individuais com HMAC-SHA256 + QR Code, validação por câmera, venda física, apuração e Evolution API.
+2. [docs/business/02-requisitos-funcionais-e-nao-funcionais.md](docs/business/02-requisitos-funcionais-e-nao-funcionais.md)
+   - Requisitos Funcionais (`RF-01` a `RF-26`) e Não-Funcionais (`RNF-01` a `RNF-08`), incluindo o Design System MUI.
+3. [docs/business/03-casos-de-uso.md](docs/business/03-casos-de-uso.md)
+   - Casos de uso detalhados (`UC-01` a `UC-15`) com fluxos principais e alternativos.
+4. [docs/business/04-arquitetura-e-roadmap-incremental.md](docs/business/04-arquitetura-e-roadmap-incremental.md)
+   - Paleta de cores oficial MUI (`#75B880`, `#FFD6D6`, `#E6DE06`, `#F71400`, `#878CCF`), modelagem ER completa e Roadmap Incremental em 6 Fases.
+
+### Referência Técnica e Integrações (`docs/llm/`)
 
 1. [docs/llm/00-project-overview.md](docs/llm/00-project-overview.md)
    - Regras de negócio do Sorteio Online, ciclo de vida dos números (`available` -> `pending` -> `paid`) e comparação técnica entre as APIs do Mercado Pago (**Checkout Transparente Orders API**, **Checkout Transparente Payments API**, **Checkout Bricks**, **Checkout Pro** e **QR Code Presencial Stores/POS**).
