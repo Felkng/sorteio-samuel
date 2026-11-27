@@ -1,0 +1,81 @@
+# Referência de DDL, Migrations e Histórico de Alterações (`sorteio_samuel`)
+
+Este documento centraliza a **governança do banco de dados**, o **dicionário de dados vigente** e o **histórico cronológico (Changelog)** de todas as modificações no DDL da plataforma.
+
+---
+
+## 1. Política de Gerenciamento de DDL (Migrations)
+
+1. **DDL gerenciado exclusivamente via Migrations**:
+   - Nenhuma alteração estrutural (criação/alteração/remoção de tabelas, colunas, constraints ou índices) deve ser escrita inline em código Go.
+   - Todas as alterações devem residir em `internal/database/migrations/` como pares de arquivos SQL numerados sequencialmente:
+     - `NNNN_descricao_curta.up.sql` (aplica a alteração)
+     - `NNNN_descricao_curta.down.sql` (reverte a alteração)
+2. **Imutabilidade de Migrations Aplicadas**:
+   - Nunca altere uma migration que já foi commitada/aplicada em ambiente de desenvolvimento compartilhado ou produção. Para ajustes, crie uma nova migration sequencial (`NNNN+1`).
+3. **Portabilidade SQLite -> PostgreSQL**:
+   - Utilize SQL padrão ANSI compatível tanto com SQLite quanto com PostgreSQL (`VARCHAR`, `INTEGER`, `TEXT`, `DECIMAL(10,2)`, `TIMESTAMP`, `CREATE TABLE IF NOT EXISTS`, `CREATE INDEX IF NOT EXISTS`).
+4. **Sincronização Obrigatória (Regra do Projeto)**:
+   - Sempre que uma nova migration for criada, é **obrigatório** atualizar no mesmo commit:
+     - [docs/database/DER.md](DER.md) (Seção 1 — DER Atual)
+     - Este documento (`docs/database/DDL-REFERENCE.md`): atualizar o **Dicionário de Dados** e adicionar uma nova entrada no **Changelog de Alterações de DDL** com a **data (`YYYY-MM-DD`)** e **o que foi modificado**.
+
+---
+
+## 2. Dicionário de Dados Atual
+
+### Tabela `schema_migrations`
+Controla automaticamente quais migrations SQL já foram aplicadas no banco.
+
+| Coluna | Tipo | Restrições | Descrição |
+| :--- | :--- | :--- | :--- |
+| `version` | `VARCHAR(255)` | `PRIMARY KEY` | Nome do arquivo/versão da migration aplicada (ex: `0001_initial_poc_schema`). |
+| `applied_at` | `TIMESTAMP` | `NOT NULL` | Data/hora em UTC em que a migration foi executada. |
+
+---
+
+### Tabela `tickets`
+Tabela mestra dos números do sorteio (estado atual da POC).
+
+| Coluna | Tipo | Restrições | Descrição |
+| :--- | :--- | :--- | :--- |
+| `number` | `INTEGER` | `PRIMARY KEY` | Número do bilhete no sorteio (1 a 100 na POC). |
+| `status` | `VARCHAR(20)` | `NOT NULL`, `DEFAULT 'available'` | Estado atual do número (`available`, `pending`, `paid`). |
+| `current_reservation_id` | `VARCHAR(64)` | `NULL` | Referência lógica à reserva ativa em `ticket_reservations(id)`. |
+| `updated_at` | `TIMESTAMP` | `NOT NULL` | Data/hora UTC da última alteração de estado. |
+
+---
+
+### Tabela `ticket_reservations`
+Histórico e auditoria de todas as operações de reserva de números (incluindo expiradas e pagas).
+
+| Coluna | Tipo | Restrições | Descrição |
+| :--- | :--- | :--- | :--- |
+| `id` | `VARCHAR(64)` | `PRIMARY KEY` | UUID v4 único da operação de reserva. |
+| `number` | `INTEGER` | `NOT NULL` | Número escolhido na reserva. |
+| `buyer_email` | `VARCHAR(255)` | `NOT NULL` | E-mail informado pelo participante. |
+| `buyer_whatsapp` | `VARCHAR(30)` | `NOT NULL` | WhatsApp informado pelo participante. |
+| `amount` | `DECIMAL(10,2)` | `NOT NULL` | Valor da reserva em BRL (ex: `1.00`). |
+| `transaction_id` | `VARCHAR(100)` | `NULL` | ID do pagamento retornado pela API do Mercado Pago. |
+| `external_reference` | `VARCHAR(100)` | `NOT NULL` | Referência externa enviada ao Mercado Pago (`raffle_number_X`). |
+| `qr_code` | `TEXT` | `NULL` | Código PIX Copia e Cola (EMV). |
+| `qr_code_base64` | `TEXT` | `NULL` | Imagem PNG do QR Code PIX codificada em Base64. |
+| `ticket_url` | `TEXT` | `NULL` | Link do comprovante/ticket no Mercado Pago. |
+| `status` | `VARCHAR(20)` | `NOT NULL` | Estado da reserva (`pending`, `paid`, `expired`, `cancelled`). |
+| `created_at` | `TIMESTAMP` | `NOT NULL` | Data/hora UTC da criação da reserva. |
+| `expires_at` | `TIMESTAMP` | `NOT NULL` | Data/hora UTC limite de expiração (`created_at + 3 minutos`). |
+| `paid_at` | `TIMESTAMP` | `NULL` | Data/hora UTC da confirmação do pagamento. |
+
+**Índices em `ticket_reservations`:**
+- `idx_res_number` (`number`)
+- `idx_res_txid` (`transaction_id`)
+- `idx_res_extref` (`external_reference`)
+- `idx_res_status_expires` (`status`, `expires_at`)
+
+---
+
+## 3. Changelog de Alterações de DDL
+
+| Data | Migration | O que foi modificado | Reflexo no DER |
+| :--- | :--- | :--- | :--- |
+| `2026-11-27` | `0001_initial_poc_schema` | Extração do DDL inline da POC para sistema de migrations versionadas (`embed.FS` + tabela `schema_migrations`). Formalização das tabelas `tickets` e `ticket_reservations` com índices `idx_res_number`, `idx_res_txid`, `idx_res_extref` e `idx_res_status_expires`. | Criada Seção 1 (DER Atual) com `SCHEMA_MIGRATIONS`, `TICKETS` e `TICKET_RESERVATIONS`, e Seção 2 (DER Alvo) para evolução incremental. |

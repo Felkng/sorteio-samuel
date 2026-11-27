@@ -1,0 +1,138 @@
+# DER — Diagrama Entidade-Relacionamento (`sorteio_samuel`)
+
+> **Governança:** Este arquivo deve ser atualizado **obrigatoriamente** sempre que uma nova migration alterar a estrutura do banco de dados (DDL). Consulte o histórico detalhado e o dicionário de dados em [DDL-REFERENCE.md](DDL-REFERENCE.md).
+
+---
+
+## 1. DER Atual (Sincronizado com as Migrations Aplicadas)
+
+**Última migration refletida:** `0001_initial_poc_schema` (`2026-11-27`)
+
+```mermaid
+erDiagram
+    SCHEMA_MIGRATIONS {
+        varchar version PK "Nome/versão da migration aplicada"
+        timestamp applied_at "Data/hora UTC da aplicação"
+    }
+
+    TICKETS {
+        int number PK "Número do sorteio (1 a 100 na POC)"
+        varchar status "available | pending | paid"
+        varchar current_reservation_id FK "ID da reserva ativa (NULL se livre)"
+        timestamp updated_at "Última atualização"
+    }
+
+    TICKET_RESERVATIONS {
+        varchar id PK "UUID da operação de reserva"
+        int number "Número escolhido (idx_res_number)"
+        varchar buyer_email "E-mail do comprador"
+        varchar buyer_whatsapp "WhatsApp do comprador"
+        decimal amount "Valor da cota (1.00)"
+        varchar transaction_id "ID da transação Mercado Pago (idx_res_txid)"
+        varchar external_reference "raffle_number_X (idx_res_extref)"
+        text qr_code "PIX Copia e Cola"
+        text qr_code_base64 "Imagem PNG do QR Code em Base64"
+        text ticket_url "URL do ticket Mercado Pago"
+        varchar status "pending | paid | expired | cancelled"
+        timestamp created_at "Data/hora da reserva"
+        timestamp expires_at "Data/hora limite (+3 minutos)"
+        timestamp paid_at "Data/hora da confirmação (NULL se não pago)"
+    }
+
+    TICKETS ||--o| TICKET_RESERVATIONS : "current_reservation_id"
+```
+
+---
+
+## 2. DER Alvo (Arquitetura Completa pós-POC — Referência para Próximas Migrations)
+
+> **Nota:** As entidades abaixo representam o modelo completo planejado no Roadmap Incremental ([docs/business/04-arquitetura-e-roadmap-incremental.md](../business/04-arquitetura-e-roadmap-incremental.md)). À medida que cada migration (`0002`, `0003`, ...) for implementada, as tabelas correspondentes serão promovidas para a **Seção 1 (DER Atual)**.
+
+```mermaid
+erDiagram
+    USERS {
+        varchar id PK "UUID"
+        varchar name
+        varchar cpf UK "Apenas dígitos, único"
+        varchar email UK "Único"
+        varchar whatsapp
+        varchar password_hash "bcrypt"
+        varchar role "user | admin"
+        timestamp created_at
+        timestamp updated_at
+    }
+
+    LANDING_BLOCKS {
+        varchar id PK "UUID"
+        varchar type "text | image | video"
+        varchar title
+        text content "Texto ou URL externa"
+        int display_order
+        boolean active
+        timestamp updated_at
+    }
+
+    RAFFLES {
+        varchar id PK "UUID"
+        varchar title
+        text description
+        varchar cover_image_url "Link externo"
+        decimal ticket_price
+        varchar range_mode "fixed | unlimited"
+        int range_start
+        int range_end "NULL se unlimited"
+        int last_allocated_number
+        varchar status "draft | active | closed | drawn"
+        timestamp starts_at
+        timestamp ends_at
+        int winner_number "NULL até apuração"
+        varchar draw_method "system_random | physical_external"
+        varchar draw_notes
+        timestamp drawn_at
+        text metadata_json "Campos extensíveis"
+        timestamp created_at
+    }
+
+    ORDERS {
+        varchar id PK "UUID"
+        varchar raffle_id FK
+        varchar user_id FK
+        decimal total_amount
+        int quantity
+        varchar origin "online_pix | physical_manual"
+        varchar mp_payment_id
+        text qr_code
+        text qr_code_base64
+        varchar status "pending | paid | expired | cancelled"
+        timestamp created_at
+        timestamp expires_at
+        timestamp paid_at
+    }
+
+    TICKETS {
+        varchar id PK "UUID"
+        varchar raffle_id FK
+        int number "UNIQUE(raffle_id, number)"
+        varchar order_id FK
+        varchar user_id FK
+        varchar status "pending | paid"
+        timestamp updated_at
+    }
+
+    RECEIPTS {
+        varchar id PK "UUID"
+        varchar ticket_id FK
+        varchar raffle_id FK
+        varchar order_id FK
+        varchar user_id FK
+        int number
+        varchar auth_hash UK "HMAC-SHA256 hex"
+        varchar whatsapp_status "not_sent | sent | failed"
+        timestamp issued_at
+    }
+
+    USERS ||--o{ ORDERS : "realiza"
+    RAFFLES ||--o{ ORDERS : "recebe"
+    ORDERS ||--o{ TICKETS : "contem 1..N"
+    TICKETS ||--o| RECEIPTS : "gera comprovante"
+```

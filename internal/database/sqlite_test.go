@@ -136,3 +136,28 @@ func TestConfirmPaymentMakesTicketPermanentlyPaid(t *testing.T) {
 		t.Fatalf("número pago nunca deve poder ser comprado novamente!")
 	}
 }
+
+func TestMigrationsIdempotency(t *testing.T) {
+	repo := setupTestDB(t)
+	ctx := context.Background()
+
+	// Verifica se a migration 0001 foi registrada em schema_migrations
+	var count int
+	err := repo.db.QueryRowContext(ctx, `SELECT COUNT(1) FROM schema_migrations WHERE version = '0001_initial_poc_schema'`).Scan(&count)
+	if err != nil {
+		t.Fatalf("erro ao consultar schema_migrations: %v", err)
+	}
+	if count != 1 {
+		t.Fatalf("esperava 1 registro para 0001_initial_poc_schema, encontrou %d", count)
+	}
+
+	// Rodar RunMigrations novamente deve ser idempotente e não gerar erro
+	if err := RunMigrations(ctx, repo.db); err != nil {
+		t.Fatalf("erro ao reexecutar RunMigrations: %v", err)
+	}
+
+	err = repo.db.QueryRowContext(ctx, `SELECT COUNT(1) FROM schema_migrations WHERE version = '0001_initial_poc_schema'`).Scan(&count)
+	if err != nil || count != 1 {
+		t.Fatalf("esperava manter exatamente 1 registro após reexecução, encontrou %d (err=%v)", count, err)
+	}
+}

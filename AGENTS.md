@@ -20,6 +20,18 @@ Sempre consulte os arquivos abaixo antes de modificar ou expandir o projeto:
 4. [docs/business/04-arquitetura-e-roadmap-incremental.md](docs/business/04-arquitetura-e-roadmap-incremental.md)
    - Paleta de cores oficial MUI (`#75B880`, `#FFD6D6`, `#E6DE06`, `#F71400`, `#878CCF`), modelagem ER completa e Roadmap Incremental em 6 Fases.
 
+### Banco de Dados, DER e Governança de DDL (`docs/database/`)
+1. [docs/database/DER.md](docs/database/DER.md)
+   - Diagrama Entidade-Relacionamento (DER) oficial em Mermaid (DER Atual sincronizado com migrations + DER Alvo da plataforma completa).
+2. [docs/database/DDL-REFERENCE.md](docs/database/DDL-REFERENCE.md)
+   - Documento de referência do DDL, política de migrations, dicionário de dados e **Changelog cronológico** de todas as alterações estruturais do banco.
+
+> **REGRA OBRIGATÓRIA DE ALTERAÇÃO DE DDL (Para LLMs e Desenvolvedores):**
+> - Todo e qualquer ajuste no DDL (criação, alteração ou remoção de tabelas, colunas, constraints ou índices) **DEVE ser gerenciado exclusivamente através de migrations versionadas** em `internal/database/migrations/` (`NNNN_descricao.up.sql` e `NNNN_descricao.down.sql`). Nunca escreva DDL inline no código Go nem edite migrations já aplicadas.
+> - **Sempre que houver qualquer alteração no DDL**, é obrigatório refletir o ajuste imediatamente:
+>   1. No diagrama em [docs/database/DER.md](docs/database/DER.md);
+>   2. No documento de referência [docs/database/DDL-REFERENCE.md](docs/database/DDL-REFERENCE.md), atualizando o dicionário de dados e registrando no **Changelog** a **data da alteração (`YYYY-MM-DD`)**, o nome da migration e **o que foi modificado**.
+
 ### Referência Técnica e Integrações (`docs/llm/`)
 
 1. [docs/llm/00-project-overview.md](docs/llm/00-project-overview.md)
