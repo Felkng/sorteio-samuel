@@ -1,4 +1,4 @@
-.PHONY: help up down build build-frontend build-backend test logs logs-backend logs-frontend restart clean dev-backend tunnel front_end back_end
+.PHONY: help up down build build-frontend build-backend test test-backend test-frontend logs logs-backend logs-frontend restart clean dev-backend tunnel front_end back_end
 
 # Variáveis
 DOCKER_COMPOSE = docker compose
@@ -46,8 +46,13 @@ logs-backend: ## Acompanha apenas os logs do backend
 logs-frontend: ## Acompanha apenas os logs do frontend
 	$(DOCKER_COMPOSE) logs -f frontend
 
-test: ## Executa todos os testes automatizados do backend em Go (go test -v ./...)
+test: test-backend test-frontend ## Executa todos os testes automatizados (Backend Go + Frontend Vitest)
+
+test-backend: ## Executa todos os testes automatizados do backend em Go
 	go test -v ./...
+
+test-frontend: ## Executa todos os testes automatizados do frontend React (Vitest via Docker)
+	$(DOCKER_COMPOSE) run --rm frontend npm test
 
 dev-backend: ## Executa o backend diretamente no host sem Docker (go run main.go)
 	go run main.go
