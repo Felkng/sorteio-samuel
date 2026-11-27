@@ -52,8 +52,60 @@ type TicketView struct {
 	UpdatedAt         time.Time    `json:"updated_at"`
 }
 
+type RaffleStatus string
+
+const (
+	RaffleStatusDraft  RaffleStatus = "draft"
+	RaffleStatusActive RaffleStatus = "active"
+	RaffleStatusClosed RaffleStatus = "closed"
+	RaffleStatusDrawn  RaffleStatus = "drawn"
+)
+
+type RangeMode string
+
+const (
+	RangeModeFixed     RangeMode = "fixed"
+	RangeModeUnlimited RangeMode = "unlimited"
+)
+
+type LandingBlock struct {
+	ID           string    `json:"id"`
+	Type         string    `json:"type"` // "text" | "image" | "video"
+	Title        string    `json:"title"`
+	Content      string    `json:"content"`
+	DisplayOrder int       `json:"display_order"`
+	Active       bool      `json:"active"`
+	UpdatedAt    time.Time `json:"updated_at"`
+}
+
+type Raffle struct {
+	ID                  string       `json:"id"`
+	Title               string       `json:"title"`
+	Description         string       `json:"description"`
+	CoverImageURL       string       `json:"cover_image_url"`
+	TicketPrice         float64      `json:"ticket_price"`
+	RangeMode           RangeMode    `json:"range_mode"`
+	RangeStart          int          `json:"range_start"`
+	RangeEnd            *int         `json:"range_end,omitempty"`
+	LastAllocatedNumber int          `json:"last_allocated_number"`
+	Status              RaffleStatus `json:"status"`
+	StartsAt            *time.Time   `json:"starts_at,omitempty"`
+	EndsAt              *time.Time   `json:"ends_at,omitempty"`
+	WinnerNumber        *int         `json:"winner_number,omitempty"`
+	DrawMethod          string       `json:"draw_method,omitempty"`
+	DrawNotes           string       `json:"draw_notes,omitempty"`
+	DrawnAt             *time.Time   `json:"drawn_at,omitempty"`
+	MetadataJSON        string       `json:"metadata_json"`
+	CreatedAt           time.Time    `json:"created_at"`
+}
+
 // Repository define a interface de persistência do sorteio (compatível com SQLite e PostgreSQL).
 type Repository interface {
+	// Fase 1 — Landing Page e Catálogo de Sorteios
+	ListLandingBlocks(ctx context.Context) ([]LandingBlock, error)
+	ListPublicRaffles(ctx context.Context) ([]Raffle, error)
+	GetRaffleByID(ctx context.Context, id string) (*Raffle, error)
+
 	// CheckAndReserve tenta reservar um número de forma transacional com TTL.
 	CheckAndReserve(ctx context.Context, number int, email, whatsapp string, amount float64, ttl time.Duration) (*Reservation, error)
 

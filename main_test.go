@@ -164,3 +164,68 @@ func TestPixPaymentsAndWebhookFlow(t *testing.T) {
 		t.Fatalf("esperava status 201 no POST /api/stores, recebeu %d: %s", wStore.Code, wStore.Body.String())
 	}
 }
+
+func TestPhase1LandingAndRafflesEndpoints(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	mpClient := mercadopago.NewClient("APP_USR-TEST-TOKEN", "123456", "")
+	tmpDir := t.TempDir()
+	repo, err := database.NewSQLiteRepository(filepath.Join(tmpDir, "phase1.db"))
+	if err != nil {
+		t.Fatalf("erro ao criar repo sqlite: %v", err)
+	}
+	defer repo.Close()
+
+	srv := NewServer(mpClient, repo)
+	router := srv.SetupRouter()
+
+	// 1. GET /api/landing
+	reqLanding := httptest.NewRequest(http.MethodGet, "/api/landing", nil)
+	wLanding := httptest.NewRecorder()
+	router.ServeHTTP(wLanding, reqLanding)
+	if wLanding.Code != http.StatusOK {
+		t.Fatalf("esperava 200 em GET /api/landing, recebeu %d: %s", wLanding.Code, wLanding.Body.String())
+	}
+	var landingResp struct {
+		Blocks []raffle.LandingBlock `json:"blocks"`
+	}
+	if err := json.Unmarshal(wLanding.Body.Bytes(), &landingResp); err != nil {
+		t.Fatalf("erro ao decodificar /api/landing: %v", err)
+	}
+	if len(landingResp.Blocks) < 3 {
+		t.Fatalf("esperava >= 3 blocos em /api/landing, obteve %d", len(landingResp.Blocks))
+	}
+
+	// 2. GET /api/raffles (separação active vs finished)
+	reqRaffles := httptest.NewRequest(http.MethodGet, "/api/raffles", nil)
+	wRaffles := httptest.NewRecorder()
+	router.ServeHTTP(wRaffles, reqRaffles)
+	if wRaffles.Code != http.StatusOK {
+		t.Fatalf("esperava 200 em GET /api/raffles, recebeu %d", wRaffles.Code)
+	}
+	var rafflesResp struct {
+		Active   []raffle.Raffle `json:"active"`
+		Finished []raffle.Raffle `json:"finished"`
+	}
+	if err := json.Unmarshal(wRaffles.Body.Bytes(), &rafflesResp); err != nil {
+		t.Fatalf("erro ao decodificar /api/raffles: %v", err)
+	}
+	if len(rafflesResp.Active) != 1 || len(rafflesResp.Finished) != 1 {
+		t.Fatalf("esperava 1 sorteio ativo e 1 encerrado, obteve active=%d finished=%d", len(rafflesResp.Active), len(rafflesResp.Finished))
+	}
+
+	// 3. GET /api/raffles/:id (existente e inexistente)
+	reqDetail := httptest.NewRequest(http.MethodGet, "/api/raffles/raffle-samuel-01", nil)
+	wDetail := httptest.NewRecorder()
+	router.ServeHTTP(wDetail, reqDetail)
+	if wDetail.Code != http.StatusOK {
+		t.Fatalf("esperava 200 em GET /api/raffles/raffle-samuel-01, recebeu %d", wDetail.Code)
+	}
+
+	reqNotFound := httptest.NewRequest(http.MethodGet, "/api/raffles/nao-existe", nil)
+	wNotFound := httptest.NewRecorder()
+	router.ServeHTTP(wNotFound, reqNotFound)
+	if wNotFound.Code != http.StatusNotFound {
+		t.Fatalf("esperava 404 para sorteio inexistente, recebeu %d", wNotFound.Code)
+	}
+}

@@ -161,3 +161,53 @@ func TestMigrationsIdempotency(t *testing.T) {
 		t.Fatalf("esperava manter exatamente 1 registro após reexecução, encontrou %d (err=%v)", count, err)
 	}
 }
+
+func TestLandingBlocksAndRafflesCatalog(t *testing.T) {
+	repo := setupTestDB(t)
+	ctx := context.Background()
+
+	// 1. Verificar seed da Landing Page (blocos ativos ordenados)
+	blocks, err := repo.ListLandingBlocks(ctx)
+	if err != nil {
+		t.Fatalf("erro ao listar blocos da landing page: %v", err)
+	}
+	if len(blocks) < 3 {
+		t.Fatalf("esperava ao menos 3 blocos de seed (text, image, video), obteve %d", len(blocks))
+	}
+	for i := 1; i < len(blocks); i++ {
+		if blocks[i].DisplayOrder < blocks[i-1].DisplayOrder {
+			t.Fatalf("blocos fora de ordem de exibição: %+v", blocks)
+		}
+	}
+
+	// 2. Inserir um sorteio rascunho e garantir que ListPublicRaffles o oculte
+	_, err = repo.db.ExecContext(ctx, `
+		INSERT INTO raffles (id, title, status, created_at)
+		VALUES ('raffle-draft-test', 'Rascunho Secreto', 'draft', '2026-11-27T00:00:00Z')
+	`)
+	if err != nil {
+		t.Fatalf("erro ao inserir sorteio draft: %v", err)
+	}
+
+	raffles, err := repo.ListPublicRaffles(ctx)
+	if err != nil {
+		t.Fatalf("erro ao listar sorteios públicos: %v", err)
+	}
+	if len(raffles) < 2 {
+		t.Fatalf("esperava ao menos 2 sorteios públicos do seed (ativo + encerrado), obteve %d", len(raffles))
+	}
+	for _, rf := range raffles {
+		if rf.Status == "draft" {
+			t.Fatalf("sorteio draft não deveria aparecer na listagem pública: %+v", rf)
+		}
+	}
+
+	// 3. Buscar sorteio por ID
+	rf, err := repo.GetRaffleByID(ctx, "raffle-samuel-01")
+	if err != nil || rf == nil {
+		t.Fatalf("esperava encontrar raffle-samuel-01, obteve rf=%v err=%v", rf, err)
+	}
+	if rf.Status != "active" {
+		t.Fatalf("esperava status active para raffle-samuel-01, obteve %s", rf.Status)
+	}
+}

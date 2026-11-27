@@ -53,6 +53,9 @@ func (s *Server) SetupRouter() *gin.Engine {
 	})
 
 	r.GET("/health", s.handleHealth)
+	r.GET("/api/landing", s.handleGetLanding)
+	r.GET("/api/raffles", s.handleListRaffles)
+	r.GET("/api/raffles/:id", s.handleGetRaffle)
 	r.GET("/api/numbers", s.handleListNumbers)
 
 	// Checkout Transparente via Payments API (/v1/payments)
@@ -76,6 +79,57 @@ func (s *Server) handleHealth(c *gin.Context) {
 		"mp_access_token_present":   s.mpClient.AccessToken != "" && !strings.Contains(s.mpClient.AccessToken, "coloque_seu"),
 		"mp_user_id_present":        s.mpClient.UserID != "" && !strings.Contains(s.mpClient.UserID, "coloque_seu"),
 		"mp_webhook_url_configured": s.mpClient.WebhookURL != "",
+	})
+}
+
+func (s *Server) handleGetLanding(c *gin.Context) {
+	blocks, err := s.raffleRepo.ListLandingBlocks(c.Request.Context())
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"blocks": blocks,
+	})
+}
+
+func (s *Server) handleListRaffles(c *gin.Context) {
+	raffles, err := s.raffleRepo.ListPublicRaffles(c.Request.Context())
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+
+	active := make([]raffle.Raffle, 0)
+	finished := make([]raffle.Raffle, 0)
+	for _, rf := range raffles {
+		if rf.Status == raffle.RaffleStatusActive {
+			active = append(active, rf)
+		} else {
+			finished = append(finished, rf)
+		}
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"active":   active,
+		"finished": finished,
+		"all":      raffles,
+	})
+}
+
+func (s *Server) handleGetRaffle(c *gin.Context) {
+	id := c.Param("id")
+	rf, err := s.raffleRepo.GetRaffleByID(c.Request.Context(), id)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	if rf == nil || rf.Status == raffle.RaffleStatusDraft {
+		c.JSON(http.StatusNotFound, gin.H{"error": "sorteio não encontrado"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"raffle": rf,
 	})
 }
 

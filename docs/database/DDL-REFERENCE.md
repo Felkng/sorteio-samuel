@@ -74,8 +74,56 @@ Histórico e auditoria de todas as operações de reserva de números (incluindo
 
 ---
 
+### Tabela `landing_blocks`
+Armazena os blocos dinâmicos de conteúdo (textos, links externos de imagens e vídeos) exibidos na Landing Page (`/`) sobre a história do Samuel.
+
+| Coluna | Tipo | Restrições | Descrição |
+| :--- | :--- | :--- | :--- |
+| `id` | `VARCHAR(64)` | `PRIMARY KEY` | Identificador único (UUID ou slug) do bloco. |
+| `type` | `VARCHAR(20)` | `NOT NULL` | Tipo de mídia/conteúdo (`text`, `image`, `video`). |
+| `title` | `VARCHAR(255)` | `NOT NULL`, `DEFAULT ''` | Título opcional exibido acima do bloco. |
+| `content` | `TEXT` | `NOT NULL` | Texto do parágrafo ou URL externa de imagem/vídeo. |
+| `display_order` | `INTEGER` | `NOT NULL`, `DEFAULT 0` | Ordem crescente de renderização na página inicial. |
+| `active` | `BOOLEAN` | `NOT NULL`, `DEFAULT 1` | Indica se o bloco está publicado (`1`) ou oculto (`0`). |
+| `updated_at` | `TIMESTAMP` | `NOT NULL` | Data/hora UTC da última edição. |
+
+**Índices em `landing_blocks`:**
+- `idx_landing_active_order` (`active`, `display_order`)
+
+---
+
+### Tabela `raffles`
+Catálogo de sorteios da plataforma (ativos, rascunhos, encerrados e sorteados), suportando faixa fixa e faixa ilimitada.
+
+| Coluna | Tipo | Restrições | Descrição |
+| :--- | :--- | :--- | :--- |
+| `id` | `VARCHAR(64)` | `PRIMARY KEY` | Identificador único do sorteio. |
+| `title` | `VARCHAR(255)` | `NOT NULL` | Título público do sorteio. |
+| `description` | `TEXT` | `NOT NULL`, `DEFAULT ''` | Descrição e regulamento resumido. |
+| `cover_image_url` | `TEXT` | `NOT NULL`, `DEFAULT ''` | URL externa da imagem de capa. |
+| `ticket_price` | `DECIMAL(10,2)` | `NOT NULL`, `DEFAULT 1.00` | Valor unitário de cada cota em BRL. |
+| `range_mode` | `VARCHAR(20)` | `NOT NULL`, `DEFAULT 'fixed'` | Modo de numeração (`fixed` ou `unlimited`). |
+| `range_start` | `INTEGER` | `NOT NULL`, `DEFAULT 1` | Número inicial da faixa. |
+| `range_end` | `INTEGER` | `NULL` | Número final da faixa (`NULL` quando `range_mode = 'unlimited'`). |
+| `last_allocated_number` | `INTEGER` | `NOT NULL`, `DEFAULT 0` | Último número gerado automaticamente no modo ilimitado. |
+| `status` | `VARCHAR(20)` | `NOT NULL`, `DEFAULT 'draft'` | Estado atual (`draft`, `active`, `closed`, `drawn`). |
+| `starts_at` | `TIMESTAMP` | `NULL` | Data/hora prevista de início. |
+| `ends_at` | `TIMESTAMP` | `NULL` | Data/hora prevista de encerramento. |
+| `winner_number` | `INTEGER` | `NULL` | Número vencedor apurado (quando `drawn`). |
+| `draw_method` | `VARCHAR(30)` | `NULL` | Método da apuração (`system_random` ou `physical_external`). |
+| `draw_notes` | `TEXT` | `NOT NULL`, `DEFAULT ''` | Notas de auditoria da apuração. |
+| `drawn_at` | `TIMESTAMP` | `NULL` | Data/hora da apuração. |
+| `metadata_json` | `TEXT` | `NOT NULL`, `DEFAULT '{}'` | Metadados extensíveis em JSON. |
+| `created_at` | `TIMESTAMP` | `NOT NULL` | Data/hora UTC de criação do registro. |
+
+**Índices em `raffles`:**
+- `idx_raffles_status_created` (`status`, `created_at`)
+
+---
+
 ## 3. Changelog de Alterações de DDL
 
 | Data | Migration | O que foi modificado | Reflexo no DER |
 | :--- | :--- | :--- | :--- |
 | `2026-11-27` | `0001_initial_poc_schema` | Extração do DDL inline da POC para sistema de migrations versionadas (`embed.FS` + tabela `schema_migrations`). Formalização das tabelas `tickets` e `ticket_reservations` com índices `idx_res_number`, `idx_res_txid`, `idx_res_extref` e `idx_res_status_expires`. | Criada Seção 1 (DER Atual) com `SCHEMA_MIGRATIONS`, `TICKETS` e `TICKET_RESERVATIONS`, e Seção 2 (DER Alvo) para evolução incremental. |
+| `2026-11-27` | `0002_landing_and_raffles_catalog` | Criação das tabelas `landing_blocks` (com índice `idx_landing_active_order`) e `raffles` (com índice `idx_raffles_status_created`) para suportar a Landing Page da história do Samuel e o catálogo de sorteios ativos/encerrados, incluindo seed inicial idempotente. | Promovidas as entidades `LANDING_BLOCKS` e `RAFFLES` para a Seção 1 (DER Atual) em `docs/database/DER.md`. |

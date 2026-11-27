@@ -6,13 +6,44 @@
 
 ## 1. DER Atual (Sincronizado com as Migrations Aplicadas)
 
-**Última migration refletida:** `0001_initial_poc_schema` (`2026-11-27`)
+**Última migration refletida:** `0002_landing_and_raffles_catalog` (`2026-11-27`)
 
 ```mermaid
 erDiagram
     SCHEMA_MIGRATIONS {
         varchar version PK "Nome/versão da migration aplicada"
         timestamp applied_at "Data/hora UTC da aplicação"
+    }
+
+    LANDING_BLOCKS {
+        varchar id PK "UUID ou slug do bloco"
+        varchar type "text | image | video"
+        varchar title "Título do bloco"
+        text content "Texto ou URL externa de imagem/vídeo"
+        int display_order "Ordem de exibição na Landing Page"
+        boolean active "Se está visível em /"
+        timestamp updated_at "Última atualização"
+    }
+
+    RAFFLES {
+        varchar id PK "UUID ou slug do sorteio"
+        varchar title "Título do sorteio"
+        text description "Descrição detalhada"
+        text cover_image_url "URL externa da imagem de capa"
+        decimal ticket_price "Preço unitário da cota"
+        varchar range_mode "fixed | unlimited"
+        int range_start "Número inicial da faixa"
+        int range_end "Número final (NULL se unlimited)"
+        int last_allocated_number "Último número gerado no modo unlimited"
+        varchar status "draft | active | closed | drawn"
+        timestamp starts_at "Data/hora de início"
+        timestamp ends_at "Data/hora de encerramento"
+        int winner_number "Número sorteado (NULL até apuração)"
+        varchar draw_method "system_random | physical_external"
+        text draw_notes "Observações da apuração"
+        timestamp drawn_at "Data/hora da apuração"
+        text metadata_json "Campos extensíveis em JSON"
+        timestamp created_at "Data/hora de criação"
     }
 
     TICKETS {

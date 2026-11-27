@@ -56,6 +56,122 @@ func (r *SQLiteRepository) migrate(ctx context.Context) error {
 	return RunMigrations(ctx, r.db)
 }
 
+func (r *SQLiteRepository) ListLandingBlocks(ctx context.Context) ([]raffle.LandingBlock, error) {
+	query := `
+	SELECT id, type, title, content, display_order, active, updated_at
+	FROM landing_blocks
+	WHERE active = 1
+	ORDER BY display_order ASC, id ASC`
+
+	rows, err := r.db.QueryContext(ctx, query)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list landing blocks: %w", err)
+	}
+	defer rows.Close()
+
+	blocks := make([]raffle.LandingBlock, 0)
+	for rows.Next() {
+		var b raffle.LandingBlock
+		if err := rows.Scan(&b.ID, &b.Type, &b.Title, &b.Content, &b.DisplayOrder, &b.Active, &b.UpdatedAt); err != nil {
+			return nil, fmt.Errorf("failed to scan landing block: %w", err)
+		}
+		blocks = append(blocks, b)
+	}
+	return blocks, nil
+}
+
+func scanRaffle(scanner interface{ Scan(dest ...any) error }) (*raffle.Raffle, error) {
+	var rf raffle.Raffle
+	var rangeMode, status string
+	var rangeEnd, winnerNumber sql.NullInt64
+	var startsAt, endsAt, drawnAt sql.NullTime
+	var drawMethod sql.NullString
+
+	err := scanner.Scan(
+		&rf.ID, &rf.Title, &rf.Description, &rf.CoverImageURL, &rf.TicketPrice,
+		&rangeMode, &rf.RangeStart, &rangeEnd, &rf.LastAllocatedNumber, &status,
+		&startsAt, &endsAt, &winnerNumber, &drawMethod, &rf.DrawNotes, &drawnAt,
+		&rf.MetadataJSON, &rf.CreatedAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	rf.RangeMode = raffle.RangeMode(rangeMode)
+	rf.Status = raffle.RaffleStatus(status)
+	if rangeEnd.Valid {
+		v := int(rangeEnd.Int64)
+		rf.RangeEnd = &v
+	}
+	if winnerNumber.Valid {
+		v := int(winnerNumber.Int64)
+		rf.WinnerNumber = &v
+	}
+	if startsAt.Valid {
+		t := startsAt.Time
+		rf.StartsAt = &t
+	}
+	if endsAt.Valid {
+		t := endsAt.Time
+		rf.EndsAt = &t
+	}
+	if drawnAt.Valid {
+		t := drawnAt.Time
+		rf.DrawnAt = &t
+	}
+	if drawMethod.Valid {
+		rf.DrawMethod = drawMethod.String
+	}
+
+	return &rf, nil
+}
+
+func (r *SQLiteRepository) ListPublicRaffles(ctx context.Context) ([]raffle.Raffle, error) {
+	query := `
+	SELECT id, title, description, cover_image_url, ticket_price,
+	       range_mode, range_start, range_end, last_allocated_number, status,
+	       starts_at, ends_at, winner_number, draw_method, draw_notes, drawn_at,
+	       metadata_json, created_at
+	FROM raffles
+	WHERE status != 'draft'
+	ORDER BY created_at DESC`
+
+	rows, err := r.db.QueryContext(ctx, query)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list public raffles: %w", err)
+	}
+	defer rows.Close()
+
+	raffles := make([]raffle.Raffle, 0)
+	for rows.Next() {
+		rf, err := scanRaffle(rows)
+		if err != nil {
+			return nil, fmt.Errorf("failed to scan raffle: %w", err)
+		}
+		raffles = append(raffles, *rf)
+	}
+	return raffles, nil
+}
+
+func (r *SQLiteRepository) GetRaffleByID(ctx context.Context, id string) (*raffle.Raffle, error) {
+	query := `
+	SELECT id, title, description, cover_image_url, ticket_price,
+	       range_mode, range_start, range_end, last_allocated_number, status,
+	       starts_at, ends_at, winner_number, draw_method, draw_notes, drawn_at,
+	       metadata_json, created_at
+	FROM raffles
+	WHERE id = ?`
+
+	rf, err := scanRaffle(r.db.QueryRowContext(ctx, query, id))
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("failed to get raffle %s: %w", id, err)
+	}
+	return rf, nil
+}
+
 func (r *SQLiteRepository) CheckAndReserve(ctx context.Context, number int, email, whatsapp string, amount float64, ttl time.Duration) (*raffle.Reservation, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
