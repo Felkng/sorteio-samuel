@@ -106,25 +106,6 @@ export default function PublicLayout({ children }) {
       <Box component="main" sx={{ flexGrow: 1, pb: 10 }}>
         {children}
       </Box>
-
-      <Box
-        component="footer"
-        sx={{
-          py: 4,
-          px: 2,
-          mt: 'auto',
-          borderTop: '1px solid',
-          borderColor: 'divider',
-          bgcolor: 'transparent',
-          textAlign: 'center',
-        }}
-      >
-        <Container maxWidth="lg">
-          <Typography variant="body2" color="text.secondary">
-            Sorteio Samuel — Transparência e carinho em cada cota.
-          </Typography>
-        </Container>
-      </Box>
     </Box>
   );
 }

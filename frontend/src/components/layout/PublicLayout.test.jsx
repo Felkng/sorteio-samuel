@@ -24,5 +24,6 @@ describe('PublicLayout — Navbar Transparente', () => {
     expect(screen.getByRole('link', { name: 'História' })).toHaveAttribute('href', '/');
     expect(screen.getByRole('link', { name: 'Sorteios' })).toHaveAttribute('href', '/sorteios');
     expect(screen.getByText('Conteúdo teste')).toBeInTheDocument();
+    expect(screen.queryByRole('contentinfo')).not.toBeInTheDocument();
   });
 });
