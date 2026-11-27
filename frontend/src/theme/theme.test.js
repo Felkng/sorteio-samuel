@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import theme, { BRAND_COLORS } from './theme';
+import theme, { BRAND_COLORS, createAppTheme } from './theme';
 
-describe('Design System MUI — Paleta de Cores Oficial', () => {
+describe('Design System MUI — Paleta de Cores Oficial e Modo Escuro', () => {
   it('deve configurar exatamente as cores oficiais da marca', () => {
     expect(BRAND_COLORS.primary).toBe('#75B880');
     expect(BRAND_COLORS.secondary).toBe('#FFD6D6');
@@ -14,5 +14,12 @@ describe('Design System MUI — Paleta de Cores Oficial', () => {
     expect(theme.palette.warning.main).toBe('#E6DE06');
     expect(theme.palette.error.main).toBe('#F71400');
     expect(theme.palette.info.main).toBe('#878CCF');
+  });
+
+  it('deve suportar criação de tema escuro mantendo a paleta oficial', () => {
+    const darkTheme = createAppTheme('dark');
+    expect(darkTheme.palette.mode).toBe('dark');
+    expect(darkTheme.palette.primary.main).toBe('#75B880');
+    expect(darkTheme.palette.background.default).toBe('#0b0f0d');
   });
 });

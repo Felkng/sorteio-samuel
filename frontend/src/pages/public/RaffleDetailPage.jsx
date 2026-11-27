@@ -323,44 +323,47 @@ export default function RaffleDetailPage() {
             const isPaid = ticket?.status === 'paid';
             const isPending = ticket?.status === 'pending';
 
-            let bgColor = '#ffffff';
-            let borderColor = '#cbd5e1';
-            let textColor = '#0f172a';
-            let statusLabel = 'Disponível';
-
-            if (isPaid) {
-              bgColor = '#e6f4e8';
-              borderColor = BRAND_COLORS.primary;
-              textColor = '#21572b';
-              statusLabel = 'PAGO';
-            } else if (isPending) {
-              bgColor = '#fcfad2';
-              borderColor = BRAND_COLORS.warning;
-              textColor = '#5c5900';
-              statusLabel = 'Pendente';
-            }
+            const statusLabel = isPaid ? 'PAGO' : isPending ? 'Pendente' : 'Disponível';
 
             return (
               <Grid item xs={3} sm={2.4} md={1.2} key={num}>
                 <Card
                   onClick={() => handleCardClick(num)}
-                  sx={{
-                    backgroundColor: bgColor,
-                    border: `2px solid ${borderColor}`,
-                    cursor: isPaid ? 'not-allowed' : 'pointer',
-                    transition: 'all 0.2s ease',
-                    '&:hover': {
-                      transform: isPaid ? 'none' : 'translateY(-3px)',
-                      boxShadow: isPaid ? 0 : 3,
-                      borderColor: isPaid ? borderColor : BRAND_COLORS.primary,
-                    },
+                  sx={(t) => {
+                    const isDark = t.palette.mode === 'dark';
+                    let bgColor = isDark ? t.palette.background.paper : '#ffffff';
+                    let borderColor = isDark ? 'rgba(255,255,255,0.14)' : '#cbd5e1';
+                    let textColor = t.palette.text.primary;
+
+                    if (isPaid) {
+                      bgColor = isDark ? 'rgba(117, 184, 128, 0.2)' : '#e6f4e8';
+                      borderColor = BRAND_COLORS.primary;
+                      textColor = isDark ? '#a7e0b0' : '#21572b';
+                    } else if (isPending) {
+                      bgColor = isDark ? 'rgba(230, 222, 6, 0.16)' : '#fcfad2';
+                      borderColor = BRAND_COLORS.warning;
+                      textColor = isDark ? '#f5ef7a' : '#5c5900';
+                    }
+
+                    return {
+                      backgroundColor: bgColor,
+                      border: `2px solid ${borderColor}`,
+                      color: textColor,
+                      cursor: isPaid ? 'not-allowed' : 'pointer',
+                      transition: 'all 0.2s ease',
+                      '&:hover': {
+                        transform: isPaid ? 'none' : 'translateY(-3px)',
+                        boxShadow: isPaid ? 0 : 3,
+                        borderColor: isPaid ? borderColor : BRAND_COLORS.primary,
+                      },
+                    };
                   }}
                 >
                   <CardContent sx={{ p: '12px !important', textAlign: 'center' }}>
-                    <Typography variant="h6" fontWeight="bold" sx={{ color: textColor }}>
+                    <Typography variant="h6" fontWeight="bold" color="inherit">
                       #{num}
                     </Typography>
-                    <Typography variant="caption" sx={{ color: textColor, fontWeight: 500 }}>
+                    <Typography variant="caption" sx={{ color: 'inherit', fontWeight: 500 }}>
                       {statusLabel}
                     </Typography>
                   </CardContent>

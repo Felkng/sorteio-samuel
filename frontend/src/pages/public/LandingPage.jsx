@@ -99,7 +99,10 @@ export default function LandingPage() {
           width: { xs: 420, md: 760 },
           height: { xs: 360, md: 480 },
           borderRadius: '50%',
-          background: 'radial-gradient(circle, rgba(255, 214, 214, 0.38) 0%, rgba(255, 255, 255, 0) 70%)',
+          background: (t) =>
+            t.palette.mode === 'dark'
+              ? 'radial-gradient(circle, rgba(117, 184, 128, 0.14) 0%, rgba(11, 15, 13, 0) 70%)'
+              : 'radial-gradient(circle, rgba(255, 214, 214, 0.38) 0%, rgba(255, 255, 255, 0) 70%)',
           pointerEvents: 'none',
           zIndex: 0,
         }}
@@ -118,7 +121,7 @@ export default function LandingPage() {
             borderRadius: 9999,
             border: '1px solid',
             borderColor: 'divider',
-            bgcolor: 'rgba(255,255,255,0.85)',
+            bgcolor: 'background.paper',
             animation: `${fadeUp} 0.6s ease-out both`,
           }}
         >
@@ -262,7 +265,7 @@ export default function LandingPage() {
               mt: 9,
               p: { xs: 4, md: 6 },
               borderRadius: 4,
-              bgcolor: '#f9fafb',
+              bgcolor: (t) => (t.palette.mode === 'dark' ? 'background.paper' : '#f9fafb'),
               border: '1px solid',
               borderColor: 'divider',
               textAlign: 'center',

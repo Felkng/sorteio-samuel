@@ -4,15 +4,21 @@ import {
   Box,
   Button,
   Container,
+  IconButton,
   Stack,
   Toolbar,
+  Tooltip,
   Typography,
 } from '@mui/material';
 import ArrowForwardIcon from '@mui/icons-material/ArrowForward';
+import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined';
+import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined';
 import { Link as RouterLink, useLocation } from 'react-router-dom';
+import { useThemeMode } from '../../contexts/ThemeModeContext';
 
 export default function PublicLayout({ children }) {
   const location = useLocation();
+  const { mode, toggleColorMode } = useThemeMode();
   const [scrolled, setScrolled] = useState(false);
 
   useEffect(() => {
@@ -23,6 +29,7 @@ export default function PublicLayout({ children }) {
   }, []);
 
   const isHome = location.pathname === '/';
+  const isDark = mode === 'dark';
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', minHeight: '100vh', bgcolor: 'background.default' }}>
@@ -30,7 +37,11 @@ export default function PublicLayout({ children }) {
         position="sticky"
         elevation={0}
         sx={{
-          backgroundColor: scrolled ? 'rgba(255, 255, 255, 0.78)' : 'transparent',
+          backgroundColor: scrolled
+            ? isDark
+              ? 'rgba(11, 15, 13, 0.78)'
+              : 'rgba(255, 255, 255, 0.78)'
+            : 'transparent',
           backdropFilter: scrolled ? 'blur(12px)' : 'none',
           borderBottom: '1px solid',
           borderColor: scrolled ? 'divider' : 'transparent',
@@ -61,7 +72,7 @@ export default function PublicLayout({ children }) {
               </Typography>
             </Stack>
 
-            <Stack direction="row" alignItems="center" spacing={2}>
+            <Stack direction="row" alignItems="center" spacing={{ xs: 1, sm: 1.5 }}>
               <Button
                 component={RouterLink}
                 to="/"
@@ -71,13 +82,30 @@ export default function PublicLayout({ children }) {
                   fontWeight: isHome ? 600 : 500,
                   px: 1.5,
                   '&:hover': {
-                    backgroundColor: 'rgba(17, 24, 39, 0.04)',
+                    backgroundColor: 'action.hover',
                     color: 'text.primary',
                   },
                 }}
               >
                 História
               </Button>
+
+              <Tooltip title={isDark ? 'Mudar para modo claro' : 'Mudar para modo escuro'}>
+                <IconButton
+                  onClick={toggleColorMode}
+                  aria-label="Alternar modo escuro"
+                  size="small"
+                  sx={{
+                    color: 'text.secondary',
+                    border: '1px solid',
+                    borderColor: 'divider',
+                    '&:hover': { color: 'text.primary', bgcolor: 'action.hover' },
+                  }}
+                >
+                  {isDark ? <LightModeOutlinedIcon fontSize="small" /> : <DarkModeOutlinedIcon fontSize="small" />}
+                </IconButton>
+              </Tooltip>
+
               <Button
                 component={RouterLink}
                 to="/sorteios"

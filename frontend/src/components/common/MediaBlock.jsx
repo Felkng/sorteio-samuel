@@ -42,7 +42,7 @@ export default function MediaBlock({ block }) {
           sx={{ width: '100%', maxHeight: 460, objectFit: 'cover', display: 'block' }}
         />
         {block.title && (
-          <Box sx={{ px: 2.5, py: 1.5, bgcolor: '#fafafa' }}>
+          <Box sx={{ px: 2.5, py: 1.5, bgcolor: 'background.paper' }}>
             <Typography variant="subtitle2" color="text.secondary" fontWeight={500}>
               {block.title}
             </Typography>

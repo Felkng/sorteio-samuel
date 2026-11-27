@@ -42,7 +42,7 @@ export default function PhotoGallery({ images = [] }) {
                   borderRadius: 3,
                   overflow: 'hidden',
                   cursor: 'pointer',
-                  bgcolor: '#f3f4f6',
+                  bgcolor: 'action.hover',
                   border: '1px solid',
                   borderColor: 'divider',
                   '&:hover img': {
