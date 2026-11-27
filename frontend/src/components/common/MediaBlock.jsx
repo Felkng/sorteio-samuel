@@ -1,5 +1,5 @@
 import React from 'react';
-import { Box, Card, CardContent, CardMedia, Typography } from '@mui/material';
+import { Box, Typography } from '@mui/material';
 
 export function toEmbedVideoUrl(url) {
   if (!url) return '';
@@ -27,34 +27,50 @@ export default function MediaBlock({ block }) {
 
   if (block.type === 'image') {
     return (
-      <Card elevation={0} sx={{ border: '1px solid', borderColor: 'divider', overflow: 'hidden' }}>
-        <CardMedia
+      <Box
+        sx={{
+          borderRadius: 3,
+          overflow: 'hidden',
+          border: '1px solid',
+          borderColor: 'divider',
+        }}
+      >
+        <Box
           component="img"
-          image={block.content}
+          src={block.content}
           alt={block.title || 'Imagem da história do Samuel'}
-          sx={{ maxHeight: 460, objectFit: 'cover' }}
+          sx={{ width: '100%', maxHeight: 460, objectFit: 'cover', display: 'block' }}
         />
         {block.title && (
-          <CardContent sx={{ bgcolor: 'secondary.main', color: 'secondary.contrastText', py: 1.5 }}>
-            <Typography variant="subtitle1" fontWeight={600}>
+          <Box sx={{ px: 2.5, py: 1.5, bgcolor: '#fafafa' }}>
+            <Typography variant="subtitle2" color="text.secondary" fontWeight={500}>
               {block.title}
             </Typography>
-          </CardContent>
+          </Box>
         )}
-      </Card>
+      </Box>
     );
   }
 
   if (block.type === 'video') {
     const embedUrl = toEmbedVideoUrl(block.content);
     return (
-      <Card elevation={0} sx={{ border: '1px solid', borderColor: 'divider', overflow: 'hidden' }}>
+      <Box>
         {block.title && (
-          <CardContent sx={{ pb: 1 }}>
-            <Typography variant="h6">{block.title}</Typography>
-          </CardContent>
+          <Typography variant="h5" gutterBottom sx={{ mb: 2 }}>
+            {block.title}
+          </Typography>
         )}
-        <Box sx={{ position: 'relative', paddingTop: '56.25%', bgcolor: '#000' }}>
+        <Box
+          sx={{
+            position: 'relative',
+            paddingTop: '56.25%',
+            borderRadius: 3,
+            overflow: 'hidden',
+            bgcolor: '#111827',
+            boxShadow: '0 20px 45px -20px rgba(17, 24, 39, 0.22)',
+          }}
+        >
           <Box
             component="iframe"
             src={embedUrl}
@@ -71,23 +87,31 @@ export default function MediaBlock({ block }) {
             }}
           />
         </Box>
-      </Card>
+      </Box>
     );
   }
 
-  // Default: text block
+  // Bloco de texto editorial minimalista
   return (
-    <Card elevation={0} sx={{ border: '1px solid', borderColor: 'divider', p: 1 }}>
-      <CardContent>
-        {block.title && (
-          <Typography variant="h5" color="primary.dark" gutterBottom>
-            {block.title}
-          </Typography>
-        )}
-        <Typography variant="body1" color="text.secondary" sx={{ whiteSpace: 'pre-line', lineHeight: 1.75 }}>
-          {block.content}
+    <Box
+      sx={{
+        pl: { xs: 2.5, md: 3.5 },
+        borderLeft: '3px solid',
+        borderColor: 'primary.main',
+      }}
+    >
+      {block.title && (
+        <Typography variant="h4" gutterBottom sx={{ fontSize: { xs: '1.5rem', md: '1.85rem' } }}>
+          {block.title}
         </Typography>
-      </CardContent>
-    </Card>
+      )}
+      <Typography
+        variant="body1"
+        color="text.secondary"
+        sx={{ whiteSpace: 'pre-line', fontSize: '1.08rem', lineHeight: 1.85 }}
+      >
+        {block.content}
+      </Typography>
+    </Box>
   );
 }
