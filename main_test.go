@@ -2,12 +2,15 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"testing"
+	"time"
 
+	"sorteio_samuel/internal/auth"
 	"sorteio_samuel/internal/database"
 	"sorteio_samuel/internal/mercadopago"
 	"sorteio_samuel/internal/raffle"
@@ -229,8 +232,8 @@ func TestPhase1LandingAndRafflesEndpoints(t *testing.T) {
 		Finished []raffle.Raffle `json:"finished"`
 	}
 	_ = json.Unmarshal(wRaffles.Body.Bytes(), &rafflesResp)
-	if len(rafflesResp.Active) != 1 || len(rafflesResp.Finished) != 1 {
-		t.Fatalf("esperava 1 sorteio ativo e 1 encerrado, obteve active=%d finished=%d", len(rafflesResp.Active), len(rafflesResp.Finished))
+	if len(rafflesResp.Active) != 2 || len(rafflesResp.Finished) != 1 {
+		t.Fatalf("esperava 2 sorteios ativos e 1 encerrado, obteve active=%d finished=%d", len(rafflesResp.Active), len(rafflesResp.Finished))
 	}
 
 	reqDetail := httptest.NewRequest(http.MethodGet, "/api/raffles/raffle-samuel-01", nil)
@@ -327,5 +330,180 @@ func TestPhase2AuthAndProfileEndpoints(t *testing.T) {
 	router.ServeHTTP(wNewPass, loginNewPass)
 	if wNewPass.Code != http.StatusOK {
 		t.Fatalf("esperava 200 no login com nova senha, recebeu %d", wNewPass.Code)
+	}
+}
+
+func TestPhase3MultiRaffleOrdersReceiptsAndAdminValidation(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	var lastExternalRef string
+	mockMP := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/v1/payments":
+			var req mercadopago.CreatePixPaymentRequest
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			lastExternalRef = req.ExternalReference
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusCreated)
+			_ = json.NewEncoder(w).Encode(mercadopago.PixPaymentResponse{
+				ID:                77665544,
+				Status:            "pending",
+				TransactionAmount: req.TransactionAmount,
+				ExternalReference: req.ExternalReference,
+				PointOfInteraction: mercadopago.PointOfInteraction{
+					TransactionData: mercadopago.TransactionData{
+						QRCode:       "000201010212UNIFIEDPIX",
+						QRCodeBase64: "iVBORw0KGgoAAAANSUhEUg==",
+					},
+				},
+			})
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/payments/77665544":
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			_ = json.NewEncoder(w).Encode(mercadopago.PixPaymentResponse{
+				ID:                77665544,
+				Status:            "approved",
+				ExternalReference: lastExternalRef,
+			})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer mockMP.Close()
+
+	mpClient := mercadopago.NewClient("APP_USR-TEST-TOKEN", "123456", "")
+	mpClient.BaseURL = mockMP.URL
+
+	tmpDir := t.TempDir()
+	repo, err := database.NewSQLiteRepository(filepath.Join(tmpDir, "phase3.db"))
+	if err != nil {
+		t.Fatalf("erro ao criar repo sqlite: %v", err)
+	}
+	defer repo.Close()
+
+	jwtSecret := "phase3-jwt-secret"
+	hmacSecret := "phase3-hmac-secret"
+	srv := NewServer(mpClient, repo, jwtSecret, hmacSecret)
+	router := srv.SetupRouter()
+
+	// 1. Registrar comprador comum
+	userToken := registerTestUser(t, router)
+
+	// 2. Criar pedido multi-números no sorteio fixo (raffle-samuel-01)
+	reqFixed := httptest.NewRequest(http.MethodPost, "/api/raffles/raffle-samuel-01/orders", bytes.NewBufferString(`{"numbers":[3,7,12]}`))
+	reqFixed.Header.Set("Content-Type", "application/json")
+	reqFixed.Header.Set("Authorization", "Bearer "+userToken)
+	wFixed := httptest.NewRecorder()
+	router.ServeHTTP(wFixed, reqFixed)
+	if wFixed.Code != http.StatusCreated {
+		t.Fatalf("esperava 201 no pedido multi-números, recebeu %d: %s", wFixed.Code, wFixed.Body.String())
+	}
+
+	var orderResp struct {
+		Order   raffle.Order          `json:"order"`
+		Tickets []raffle.RaffleTicket `json:"tickets"`
+	}
+	_ = json.Unmarshal(wFixed.Body.Bytes(), &orderResp)
+	if orderResp.Order.Quantity != 3 || orderResp.Order.TotalAmount != 3.00 || len(orderResp.Tickets) != 3 {
+		t.Fatalf("esperava 3 bilhetes e total 3.00, obteve: %+v", orderResp)
+	}
+
+	// 3. Conflito parcial [7, 13] -> 409 Conflict
+	reqConflict := httptest.NewRequest(http.MethodPost, "/api/raffles/raffle-samuel-01/orders", bytes.NewBufferString(`{"numbers":[7,13]}`))
+	reqConflict.Header.Set("Content-Type", "application/json")
+	reqConflict.Header.Set("Authorization", "Bearer "+userToken)
+	wConflict := httptest.NewRecorder()
+	router.ServeHTTP(wConflict, reqConflict)
+	if wConflict.Code != http.StatusConflict {
+		t.Fatalf("esperava 409 para conflito parcial, recebeu %d", wConflict.Code)
+	}
+
+	// 4. Confirmar pedido fixo via Webhook (deve emitir 3 comprovantes HMAC-SHA256)
+	reqWh := httptest.NewRequest(http.MethodPost, "/api/webhooks/mercadopago", bytes.NewBufferString(`{"type":"payment","action":"payment.updated","data":{"id":"77665544"}}`))
+	reqWh.Header.Set("Content-Type", "application/json")
+	wWh := httptest.NewRecorder()
+	router.ServeHTTP(wWh, reqWh)
+	if wWh.Code != http.StatusOK {
+		t.Fatalf("esperava 200 no webhook, recebeu %d: %s", wWh.Code, wWh.Body.String())
+	}
+
+	// 5. Consultar status do pedido -> is_paid=true e 3 comprovantes
+	reqStatus := httptest.NewRequest(http.MethodGet, "/api/orders/"+orderResp.Order.ID+"/status", nil)
+	reqStatus.Header.Set("Authorization", "Bearer "+userToken)
+	wStatus := httptest.NewRecorder()
+	router.ServeHTTP(wStatus, reqStatus)
+	if wStatus.Code != http.StatusOK {
+		t.Fatalf("esperava 200 em GET /api/orders/:id/status, recebeu %d", wStatus.Code)
+	}
+	var statusResp struct {
+		IsPaid   bool             `json:"is_paid"`
+		Receipts []raffle.Receipt `json:"receipts"`
+	}
+	_ = json.Unmarshal(wStatus.Body.Bytes(), &statusResp)
+	if !statusResp.IsPaid || len(statusResp.Receipts) != 3 {
+		t.Fatalf("esperava is_paid=true e 3 comprovantes, obteve is_paid=%v receipts=%d", statusResp.IsPaid, len(statusResp.Receipts))
+	}
+
+	// 6. Criar pedido no sorteio ilimitado (raffle-samuel-02) com 2 cotas
+	reqUnlim := httptest.NewRequest(http.MethodPost, "/api/raffles/raffle-samuel-02/orders", bytes.NewBufferString(`{"quantity":2}`))
+	reqUnlim.Header.Set("Content-Type", "application/json")
+	reqUnlim.Header.Set("Authorization", "Bearer "+userToken)
+	wUnlim := httptest.NewRecorder()
+	router.ServeHTTP(wUnlim, reqUnlim)
+	if wUnlim.Code != http.StatusCreated {
+		t.Fatalf("esperava 201 no pedido ilimitado, recebeu %d: %s", wUnlim.Code, wUnlim.Body.String())
+	}
+
+	// 7. Verificar GET /api/me retornando os 3 comprovantes
+	reqMe := httptest.NewRequest(http.MethodGet, "/api/me", nil)
+	reqMe.Header.Set("Authorization", "Bearer "+userToken)
+	wMe := httptest.NewRecorder()
+	router.ServeHTTP(wMe, reqMe)
+	var meResp struct {
+		Receipts []raffle.Receipt `json:"receipts"`
+	}
+	_ = json.Unmarshal(wMe.Body.Bytes(), &meResp)
+	if len(meResp.Receipts) != 3 {
+		t.Fatalf("esperava 3 comprovantes em GET /api/me, obteve %d", len(meResp.Receipts))
+	}
+
+	// 8. Validação Admin RBAC: usuário comum recebe 403 Forbidden
+	sampleHash := statusResp.Receipts[0].AuthHash
+	reqUserVal := httptest.NewRequest(http.MethodGet, "/api/admin/receipts/validate/"+sampleHash, nil)
+	reqUserVal.Header.Set("Authorization", "Bearer "+userToken)
+	wUserVal := httptest.NewRecorder()
+	router.ServeHTTP(wUserVal, reqUserVal)
+	if wUserVal.Code != http.StatusForbidden {
+		t.Fatalf("esperava 403 para usuário comum no validador admin, recebeu %d", wUserVal.Code)
+	}
+
+	// 9. Validação Admin RBAC: administrador recebe 200 com valid=true
+	adminUser, err := repo.CreateUser(context.Background(), raffle.User{
+		Name:         "Admin Samuel",
+		CPF:          "11144477735",
+		Email:        "admin@samuel.com",
+		WhatsApp:     "11900001111",
+		PasswordHash: "hashed",
+		Role:         raffle.UserRoleAdmin,
+	})
+	if err != nil {
+		t.Fatalf("erro ao criar admin: %v", err)
+	}
+	adminToken, err := auth.GenerateToken(jwtSecret, adminUser.ID, string(raffle.UserRoleAdmin), time.Hour)
+	if err != nil {
+		t.Fatalf("erro ao gerar token admin: %v", err)
+	}
+
+	reqAdminVal := httptest.NewRequest(http.MethodGet, "/api/admin/receipts/validate/"+sampleHash, nil)
+	reqAdminVal.Header.Set("Authorization", "Bearer "+adminToken)
+	wAdminVal := httptest.NewRecorder()
+	router.ServeHTTP(wAdminVal, reqAdminVal)
+	if wAdminVal.Code != http.StatusOK {
+		t.Fatalf("esperava 200 para admin no validador, recebeu %d: %s", wAdminVal.Code, wAdminVal.Body.String())
+	}
+	var valResp raffle.ReceiptValidation
+	_ = json.Unmarshal(wAdminVal.Body.Bytes(), &valResp)
+	if !valResp.Valid || valResp.Receipt == nil || valResp.Buyer == nil || valResp.Raffle == nil {
+		t.Fatalf("esperava comprovante autenticado com dados completos, obteve: %+v", valResp)
 	}
 }

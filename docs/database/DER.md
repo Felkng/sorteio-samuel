@@ -6,7 +6,7 @@
 
 ## 1. DER Atual (Sincronizado com as Migrations Aplicadas)
 
-**Última migration refletida:** `0004_users_and_auth` (`2026-11-30`)
+**Última migration refletida:** `0005_multi_raffle_orders_and_receipts` (`2026-11-30`)
 
 ```mermaid
 erDiagram
@@ -82,7 +82,50 @@ erDiagram
         timestamp paid_at "Data/hora da confirmação (NULL se não pago)"
     }
 
-    TICKETS ||--o| TICKET_RESERVATIONS : "current_reservation_id"
+    ORDERS {
+        varchar id PK "UUID do pedido consolidado"
+        varchar raffle_id FK "Sorteio vinculado"
+        varchar user_id FK "Comprador autenticado"
+        decimal total_amount "Valor total (quantity * ticket_price)"
+        int quantity "Quantidade de rifas no pedido"
+        varchar origin "online_pix | physical_manual"
+        varchar mp_payment_id "ID do pagamento no Mercado Pago"
+        text qr_code "PIX Copia e Cola unificado"
+        text qr_code_base64 "QR Code PIX Base64 unificado"
+        text ticket_url "URL do ticket Mercado Pago"
+        varchar status "pending | paid | expired | cancelled"
+        timestamp created_at "Data/hora de criação"
+        timestamp expires_at "Limite de expiração (+3 minutos)"
+        timestamp paid_at "Data/hora da confirmação"
+    }
+
+    RAFFLE_TICKETS {
+        varchar id PK "UUID do bilhete"
+        varchar raffle_id FK "UNIQUE(raffle_id, number)"
+        int number "Número da rifa neste sorteio"
+        varchar order_id FK "Pedido vinculado"
+        varchar user_id FK "Titular do bilhete"
+        varchar status "pending | paid"
+        timestamp updated_at "Última atualização"
+    }
+
+    RECEIPTS {
+        varchar id PK "UUID do comprovante"
+        varchar ticket_id FK "UK - 1 comprovante por bilhete"
+        varchar raffle_id FK "Sorteio vinculado"
+        varchar order_id FK "Pedido vinculado"
+        varchar user_id FK "Titular da rifa"
+        int number "Número da rifa"
+        varchar auth_hash UK "Assinatura HMAC-SHA256 hex"
+        varchar whatsapp_status "not_sent | sent | failed"
+        timestamp issued_at "Data/hora da emissão"
+    }
+
+    TICKETS ||--o| TICKET_RESERVATIONS : "current_reservation_id (legado POC)"
+    USERS ||--o{ ORDERS : "realiza"
+    RAFFLES ||--o{ ORDERS : "recebe"
+    ORDERS ||--o{ RAFFLE_TICKETS : "contem 1..N"
+    RAFFLE_TICKETS ||--o| RECEIPTS : "emite comprovante"
 ```
 
 ---

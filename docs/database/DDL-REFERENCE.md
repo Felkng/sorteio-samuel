@@ -142,6 +142,60 @@ Armazena as contas de participantes (`user`) e administradores (`admin`) da plat
 
 ---
 
+### Tabela `orders`
+Pedidos consolidados de compra de 1 ou mais rifas em um sorteio específico (gerando 1 único QR Code PIX unificado).
+
+| Coluna | Tipo | Restrições | Descrição |
+| :--- | :--- | :--- | :--- |
+| `id` | `VARCHAR(64)` | `PRIMARY KEY` | UUID v4 único do pedido. |
+| `raffle_id` | `VARCHAR(64)` | `NOT NULL` | Referência ao sorteio (`raffles.id`). |
+| `user_id` | `VARCHAR(64)` | `NOT NULL` | Referência ao usuário comprador (`users.id`). |
+| `total_amount` | `DECIMAL(10,2)` | `NOT NULL` | Valor total do pedido (`quantity * ticket_price`). |
+| `quantity` | `INTEGER` | `NOT NULL` | Quantidade de números incluídos no pedido. |
+| `origin` | `VARCHAR(30)` | `NOT NULL`, `DEFAULT 'online_pix'` | Origem da venda (`online_pix` ou `physical_manual`). |
+| `mp_payment_id` | `VARCHAR(100)` | `NULL` | ID do pagamento gerado na API do Mercado Pago. |
+| `qr_code` | `TEXT` | `NULL` | Código PIX Copia e Cola unificado. |
+| `qr_code_base64` | `TEXT` | `NULL` | Imagem Base64 do QR Code PIX unificado. |
+| `ticket_url` | `TEXT` | `NULL` | Link do ticket no Mercado Pago. |
+| `status` | `VARCHAR(20)` | `NOT NULL`, `DEFAULT 'pending'` | Estado do pedido (`pending`, `paid`, `expired`, `cancelled`). |
+| `created_at` | `TIMESTAMP` | `NOT NULL` | Data/hora UTC de criação. |
+| `expires_at` | `TIMESTAMP` | `NOT NULL` | Data/hora limite da reserva (`created_at + 3 minutos`). |
+| `paid_at` | `TIMESTAMP` | `NULL` | Data/hora UTC da confirmação do pagamento. |
+
+---
+
+### Tabela `raffle_tickets`
+Bilhetes individuais reservados ou pagos por sorteio, com unicidade garantida por `(raffle_id, number)`.
+
+| Coluna | Tipo | Restrições | Descrição |
+| :--- | :--- | :--- | :--- |
+| `id` | `VARCHAR(64)` | `PRIMARY KEY` | UUID v4 do bilhete. |
+| `raffle_id` | `VARCHAR(64)` | `NOT NULL`, `UNIQUE(raffle_id, number)` | Sorteio ao qual o número pertence. |
+| `number` | `INTEGER` | `NOT NULL`, `UNIQUE(raffle_id, number)` | Número da rifa dentro do sorteio. |
+| `order_id` | `VARCHAR(64)` | `NOT NULL` | Pedido consolidado (`orders.id`). |
+| `user_id` | `VARCHAR(64)` | `NOT NULL` | Titular do bilhete (`users.id`). |
+| `status` | `VARCHAR(20)` | `NOT NULL`, `DEFAULT 'pending'` | Estado do bilhete (`pending` ou `paid`). |
+| `updated_at` | `TIMESTAMP` | `NOT NULL` | Data/hora da última atualização. |
+
+---
+
+### Tabela `receipts`
+Comprovantes oficiais individuais (1 por rifa paga) assinados criptograficamente com HMAC-SHA256 para validação anti-fraude.
+
+| Coluna | Tipo | Restrições | Descrição |
+| :--- | :--- | :--- | :--- |
+| `id` | `VARCHAR(64)` | `PRIMARY KEY` | UUID v4 do comprovante. |
+| `ticket_id` | `VARCHAR(64)` | `NOT NULL`, `UNIQUE` | Referência 1:1 ao bilhete (`raffle_tickets.id`). |
+| `raffle_id` | `VARCHAR(64)` | `NOT NULL` | Sorteio vinculado (`raffles.id`). |
+| `order_id` | `VARCHAR(64)` | `NOT NULL` | Pedido vinculado (`orders.id`). |
+| `user_id` | `VARCHAR(64)` | `NOT NULL` | Titular do comprovante (`users.id`). |
+| `number` | `INTEGER` | `NOT NULL` | Número da rifa comprovada. |
+| `auth_hash` | `VARCHAR(128)` | `NOT NULL`, `UNIQUE` | Assinatura hexadecimal HMAC-SHA256 verificável no servidor. |
+| `whatsapp_status` | `VARCHAR(20)` | `NOT NULL`, `DEFAULT 'not_sent'` | Status de entrega via Evolution API (`not_sent`, `sent`, `failed`). |
+| `issued_at` | `TIMESTAMP` | `NOT NULL` | Data/hora UTC da emissão (alinhada ao `paid_at`). |
+
+---
+
 ## 3. Changelog de Alterações de DDL
 
 | Data | Migration | O que foi modificado | Reflexo no DER |
@@ -150,3 +204,4 @@ Armazena as contas de participantes (`user`) e administradores (`admin`) da plat
 | `2026-11-27` | `0002_landing_and_raffles_catalog` | Criação das tabelas `landing_blocks` (com índice `idx_landing_active_order`) e `raffles` (com índice `idx_raffles_status_created`) para suportar a Landing Page da história do Samuel e o catálogo de sorteios ativos/encerrados, incluindo seed inicial idempotente. | Promovidas as entidades `LANDING_BLOCKS` e `RAFFLES` para a Seção 1 (DER Atual) em `docs/database/DER.md`. |
 | `2026-11-27` | `0003_seed_landing_gallery_photos` | Migration de dados (seed) inserindo 3 blocos adicionais de imagem externa em `landing_blocks` para popular a Grade de Fotos na Landing Page e reordenando o bloco de vídeo. | Sem alteração estrutural no DER. |
 | `2026-11-30` | `0004_users_and_auth` | Criação da tabela `users` (com constraints `UNIQUE` em `cpf` e `email`, suporte a `role` `user`/`admin` e índices `idx_users_cpf` e `idx_users_email`) para autenticação JWT (E-mail ou CPF + Senha) e gestão de perfil. | Promovida a entidade `USERS` para a Seção 1 (DER Atual) em `docs/database/DER.md`. |
+| `2026-11-30` | `0005_multi_raffle_orders_and_receipts` | Criação das tabelas `orders`, `raffle_tickets` (com `UNIQUE(raffle_id, number)`) e `receipts` (com `auth_hash UNIQUE` para assinatura HMAC-SHA256) + seed do sorteio `raffle-samuel-02` em modo Faixa Ilimitada (`unlimited`). | Promovidas as entidades `ORDERS`, `RAFFLE_TICKETS` e `RECEIPTS` e seus relacionamentos para a Seção 1 (DER Atual) em `docs/database/DER.md`. |

@@ -259,3 +259,145 @@ func TestUsersCRUDAndUniqueness(t *testing.T) {
 		t.Fatalf("falha ao atualizar perfil: %+v err=%v", updated, err)
 	}
 }
+
+func TestFixedOrderAtomicRollbackAndExpiration(t *testing.T) {
+	repo := setupTestDB(t)
+	ctx := context.Background()
+
+	u, err := repo.CreateUser(ctx, raffle.User{
+		Name: "Comprador 1", CPF: "52998224725", Email: "c1@teste.com", WhatsApp: "11999990001", PasswordHash: "h",
+	})
+	if err != nil {
+		t.Fatalf("erro ao criar usuário: %v", err)
+	}
+
+	// Reservar múltiplos números [5, 10, 15]
+	details, err := repo.CreateFixedOrderTx(ctx, "raffle-samuel-01", u.ID, []int{15, 5, 10, 10}, 3*time.Minute)
+	if err != nil {
+		t.Fatalf("erro ao criar pedido fixo: %v", err)
+	}
+	if details.Order.Quantity != 3 || details.Order.TotalAmount != 3.00 {
+		t.Fatalf("esperava quantity=3 total=3.00, obteve qty=%d total=%.2f", details.Order.Quantity, details.Order.TotalAmount)
+	}
+
+	// Tentar reservar [10, 20] deve falhar com rollback atômico (20 NÃO deve ficar preso!)
+	_, err = repo.CreateFixedOrderTx(ctx, "raffle-samuel-01", u.ID, []int{10, 20}, 3*time.Minute)
+	if err == nil {
+		t.Fatalf("esperava conflito pois número 10 já está reservado")
+	}
+
+	// Número 20 deve continuar disponível
+	details2, err := repo.CreateFixedOrderTx(ctx, "raffle-samuel-01", u.ID, []int{20}, 50*time.Millisecond)
+	if err != nil {
+		t.Fatalf("número 20 deveria estar livre após rollback atômico: %v", err)
+	}
+	if details2.Order.Quantity != 1 {
+		t.Fatalf("esperava quantity=1")
+	}
+
+	// Aguardar expiração e rodar worker ExpireOldOrders
+	time.Sleep(1100 * time.Millisecond)
+	expiredCount, err := repo.ExpireOldOrders(ctx)
+	if err != nil || expiredCount != 1 {
+		t.Fatalf("esperava expirar 1 pedido, obteve count=%d err=%v", expiredCount, err)
+	}
+
+	// Número 20 deve poder ser reservado novamente
+	if _, err := repo.CreateFixedOrderTx(ctx, "raffle-samuel-01", u.ID, []int{20}, 3*time.Minute); err != nil {
+		t.Fatalf("número 20 deveria estar livre após expiração: %v", err)
+	}
+}
+
+func TestUnlimitedOrderConcurrentAllocationNoDuplicates(t *testing.T) {
+	repo := setupTestDB(t)
+	ctx := context.Background()
+
+	u, err := repo.CreateUser(ctx, raffle.User{
+		Name: "Comprador Ilimitado", CPF: "52998224725", Email: "unlim@teste.com", WhatsApp: "11999990002", PasswordHash: "h",
+	})
+	if err != nil {
+		t.Fatalf("erro ao criar usuário: %v", err)
+	}
+
+	const workers = 10
+	const qtyPerWorker = 3
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	allocated := make(map[int]bool)
+
+	for i := 0; i < workers; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			d, err := repo.CreateUnlimitedOrderTx(ctx, "raffle-samuel-02", u.ID, qtyPerWorker, 3*time.Minute)
+			if err != nil {
+				t.Errorf("erro na alocação ilimitada concorrente: %v", err)
+				return
+			}
+			mu.Lock()
+			for _, tk := range d.Tickets {
+				if allocated[tk.Number] {
+					t.Errorf("número duplicado alocado: %d", tk.Number)
+				}
+				allocated[tk.Number] = true
+			}
+			mu.Unlock()
+		}()
+	}
+	wg.Wait()
+
+	if len(allocated) != workers*qtyPerWorker {
+		t.Fatalf("esperava %d números exclusivos alocados, obteve %d", workers*qtyPerWorker, len(allocated))
+	}
+}
+
+func TestConfirmOrderPaymentGeneratesReceiptsAndValidatesHMAC(t *testing.T) {
+	repo := setupTestDB(t)
+	ctx := context.Background()
+	hmacSecret := "test-hmac-secret"
+
+	u, err := repo.CreateUser(ctx, raffle.User{
+		Name: "Pagador Multi", CPF: "52998224725", Email: "multi@teste.com", WhatsApp: "11999990003", PasswordHash: "h",
+	})
+	if err != nil {
+		t.Fatalf("erro ao criar usuário: %v", err)
+	}
+
+	created, err := repo.CreateFixedOrderTx(ctx, "raffle-samuel-01", u.ID, []int{1, 2, 3}, 3*time.Minute)
+	if err != nil {
+		t.Fatalf("erro ao criar pedido: %v", err)
+	}
+
+	extRef := raffle.FormatOrderExternalReference(created.Order.ID)
+	confirmed, err := repo.ConfirmOrderPayment(ctx, "mp-order-123", extRef, hmacSecret)
+	if err != nil {
+		t.Fatalf("erro ao confirmar pedido: %v", err)
+	}
+	if confirmed.Order.Status != raffle.OrderStatusPaid || len(confirmed.Receipts) != 3 {
+		t.Fatalf("esperava status paid e 3 comprovantes, obteve status=%s receipts=%d", confirmed.Order.Status, len(confirmed.Receipts))
+	}
+
+	// Idempotência: chamar ConfirmOrderPayment novamente não deve duplicar comprovantes
+	confirmedAgain, err := repo.ConfirmOrderPayment(ctx, "mp-order-123", extRef, hmacSecret)
+	if err != nil || len(confirmedAgain.Receipts) != 3 {
+		t.Fatalf("esperava idempotência com 3 comprovantes, obteve %d err=%v", len(confirmedAgain.Receipts), err)
+	}
+
+	// Validar primeiro comprovante com segredo correto -> válido
+	val, err := repo.ValidateReceiptByHash(ctx, confirmed.Receipts[0].AuthHash, hmacSecret)
+	if err != nil || !val.Valid || val.Buyer == nil || val.Raffle == nil {
+		t.Fatalf("esperava comprovante válido, obteve: %+v err=%v", val, err)
+	}
+
+	// Validar com segredo diferente -> inválido (adulteração)
+	valWrongSecret, err := repo.ValidateReceiptByHash(ctx, confirmed.Receipts[0].AuthHash, "outro-segredo")
+	if err != nil || valWrongSecret.Valid {
+		t.Fatalf("esperava comprovante inválido com segredo divergente: %+v", valWrongSecret)
+	}
+
+	// Validar hash inexistente -> inválido
+	valMissing, err := repo.ValidateReceiptByHash(ctx, "00000000000000000000000000000000", hmacSecret)
+	if err != nil || valMissing.Valid {
+		t.Fatalf("esperava comprovante inexistente como inválido: %+v", valMissing)
+	}
+}

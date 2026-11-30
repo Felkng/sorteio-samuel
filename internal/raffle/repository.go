@@ -2,13 +2,25 @@ package raffle
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
 	"time"
 )
 
-const ExternalRefPrefix = "raffle_number_"
+const (
+	ExternalRefPrefix      = "raffle_number_"
+	OrderExternalRefPrefix = "order_"
+)
+
+var (
+	ErrRaffleNotFound     = errors.New("sorteio não encontrado")
+	ErrRaffleNotActive    = errors.New("este sorteio não está ativo para novas reservas")
+	ErrInvalidOrderInput  = errors.New("dados do pedido inválidos")
+	ErrNumbersUnavailable = errors.New("um ou mais números selecionados não estão disponíveis")
+	ErrOrderNotFound      = errors.New("pedido não encontrado")
+)
 
 type NumberStatus string
 
@@ -118,6 +130,74 @@ type User struct {
 	UpdatedAt    time.Time `json:"updated_at"`
 }
 
+type OrderStatus string
+
+const (
+	OrderStatusPending   OrderStatus = "pending"
+	OrderStatusPaid      OrderStatus = "paid"
+	OrderStatusExpired   OrderStatus = "expired"
+	OrderStatusCancelled OrderStatus = "cancelled"
+)
+
+type Order struct {
+	ID           string      `json:"id"`
+	RaffleID     string      `json:"raffle_id"`
+	UserID       string      `json:"user_id"`
+	TotalAmount  float64     `json:"total_amount"`
+	Quantity     int         `json:"quantity"`
+	Origin       string      `json:"origin"`
+	MPPaymentID  string      `json:"mp_payment_id,omitempty"`
+	QRCode       string      `json:"qr_code,omitempty"`
+	QRCodeBase64 string      `json:"qr_code_base64,omitempty"`
+	TicketURL    string      `json:"ticket_url,omitempty"`
+	Status       OrderStatus `json:"status"`
+	CreatedAt    time.Time   `json:"created_at"`
+	ExpiresAt    time.Time   `json:"expires_at"`
+	PaidAt       *time.Time  `json:"paid_at,omitempty"`
+}
+
+type RaffleTicket struct {
+	ID        string       `json:"id"`
+	RaffleID  string       `json:"raffle_id"`
+	Number    int          `json:"number"`
+	OrderID   string       `json:"order_id"`
+	UserID    string       `json:"user_id"`
+	Status    NumberStatus `json:"status"`
+	ExpiresAt *time.Time   `json:"expires_at,omitempty"`
+	UpdatedAt time.Time    `json:"updated_at"`
+}
+
+type Receipt struct {
+	ID             string    `json:"id"`
+	TicketID       string    `json:"ticket_id"`
+	RaffleID       string    `json:"raffle_id"`
+	RaffleTitle    string    `json:"raffle_title,omitempty"`
+	OrderID        string    `json:"order_id"`
+	UserID         string    `json:"user_id"`
+	BuyerName      string    `json:"buyer_name,omitempty"`
+	BuyerCPF       string    `json:"buyer_cpf,omitempty"`
+	BuyerEmail     string    `json:"buyer_email,omitempty"`
+	BuyerWhatsApp  string    `json:"buyer_whatsapp,omitempty"`
+	Number         int       `json:"number"`
+	AuthHash       string    `json:"auth_hash"`
+	WhatsAppStatus string    `json:"whatsapp_status"`
+	IssuedAt       time.Time `json:"issued_at"`
+}
+
+type OrderDetails struct {
+	Order    Order          `json:"order"`
+	Tickets  []RaffleTicket `json:"tickets"`
+	Receipts []Receipt      `json:"receipts"`
+}
+
+type ReceiptValidation struct {
+	Valid   bool     `json:"valid"`
+	Reason  string   `json:"reason,omitempty"`
+	Receipt *Receipt `json:"receipt,omitempty"`
+	Raffle  *Raffle  `json:"raffle,omitempty"`
+	Buyer   *User    `json:"buyer,omitempty"`
+}
+
 // Repository define a interface de persistência do sorteio (compatível com SQLite e PostgreSQL).
 type Repository interface {
 	// Fase 1 — Landing Page e Catálogo de Sorteios
@@ -133,6 +213,17 @@ type Repository interface {
 	UpdateUserPassword(ctx context.Context, id, passwordHash string) error
 	ListReservationsByEmail(ctx context.Context, email string) ([]Reservation, error)
 	CountAdmins(ctx context.Context) (int, error)
+
+	// Fase 3 — Pedidos Multi-Números, Alocação Ilimitada e Comprovantes HMAC-SHA256
+	ListRaffleTickets(ctx context.Context, raffleID string) ([]RaffleTicket, error)
+	CreateFixedOrderTx(ctx context.Context, raffleID, userID string, numbers []int, ttl time.Duration) (*OrderDetails, error)
+	CreateUnlimitedOrderTx(ctx context.Context, raffleID, userID string, quantity int, ttl time.Duration) (*OrderDetails, error)
+	SaveOrderPaymentInfo(ctx context.Context, orderID, mpPaymentID, qrCode, qrCodeBase64, ticketURL string) error
+	ConfirmOrderPayment(ctx context.Context, mpPaymentID, externalRef, hmacSecret string) (*OrderDetails, error)
+	GetOrderDetails(ctx context.Context, orderID string) (*OrderDetails, error)
+	ListReceiptsByUser(ctx context.Context, userID string) ([]Receipt, error)
+	ValidateReceiptByHash(ctx context.Context, authHash, hmacSecret string) (*ReceiptValidation, error)
+	ExpireOldOrders(ctx context.Context) (int64, error)
 
 	// CheckAndReserve tenta reservar um número de forma transacional com TTL.
 	CheckAndReserve(ctx context.Context, number int, email, whatsapp string, amount float64, ttl time.Duration) (*Reservation, error)
@@ -167,4 +258,19 @@ func ParseExternalReference(ref string) (int, bool) {
 		return 0, false
 	}
 	return n, true
+}
+
+func FormatOrderExternalReference(orderID string) string {
+	return OrderExternalRefPrefix + orderID
+}
+
+func ParseOrderExternalReference(ref string) (string, bool) {
+	if !strings.HasPrefix(ref, OrderExternalRefPrefix) {
+		return "", false
+	}
+	orderID := strings.TrimSpace(strings.TrimPrefix(ref, OrderExternalRefPrefix))
+	if orderID == "" {
+		return "", false
+	}
+	return orderID, true
 }

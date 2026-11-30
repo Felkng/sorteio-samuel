@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -20,11 +21,19 @@ import (
 	"github.com/joho/godotenv"
 )
 
-const defaultJWTSecret = "dev-sorteio-samuel-jwt-secret-change-in-prod"
-const jwtTokenTTL = 7 * 24 * time.Hour
+const (
+	defaultJWTSecret  = "dev-sorteio-samuel-jwt-secret-change-in-prod"
+	defaultHMACSecret = "dev-sorteio-samuel-hmac-secret-change-in-prod"
+	jwtTokenTTL       = 7 * 24 * time.Hour
+)
 
 type ChooseNumberPixRequest struct {
 	Number int `json:"number" binding:"required,gt=0"`
+}
+
+type CreateOrderRequest struct {
+	Numbers  []int `json:"numbers"`
+	Quantity int   `json:"quantity"`
 }
 
 type RegisterRequest struct {
@@ -55,17 +64,26 @@ type Server struct {
 	mpClient   *mercadopago.Client
 	raffleRepo raffle.Repository
 	jwtSecret  string
+	hmacSecret string
 }
 
-func NewServer(mpClient *mercadopago.Client, raffleRepo raffle.Repository, jwtSecret ...string) *Server {
-	secret := defaultJWTSecret
-	if len(jwtSecret) > 0 && strings.TrimSpace(jwtSecret[0]) != "" {
-		secret = strings.TrimSpace(jwtSecret[0])
+func NewServer(mpClient *mercadopago.Client, raffleRepo raffle.Repository, secrets ...string) *Server {
+	jwtSec := defaultJWTSecret
+	if len(secrets) > 0 && strings.TrimSpace(secrets[0]) != "" {
+		jwtSec = strings.TrimSpace(secrets[0])
+	}
+	hmacSec := strings.TrimSpace(os.Getenv("RECEIPT_HMAC_SECRET"))
+	if len(secrets) > 1 && strings.TrimSpace(secrets[1]) != "" {
+		hmacSec = strings.TrimSpace(secrets[1])
+	}
+	if hmacSec == "" {
+		hmacSec = defaultHMACSecret
 	}
 	return &Server{
 		mpClient:   mpClient,
 		raffleRepo: raffleRepo,
-		jwtSecret:  secret,
+		jwtSecret:  jwtSec,
+		hmacSecret: hmacSec,
 	}
 }
 
@@ -89,6 +107,7 @@ func (s *Server) SetupRouter() *gin.Engine {
 	r.GET("/api/landing", s.handleGetLanding)
 	r.GET("/api/raffles", s.handleListRaffles)
 	r.GET("/api/raffles/:id", s.handleGetRaffle)
+	r.GET("/api/raffles/:id/tickets", s.handleListRaffleTickets)
 	r.GET("/api/numbers", s.handleListNumbers)
 
 	// Autenticação (E-mail ou CPF + Senha)
@@ -102,6 +121,14 @@ func (s *Server) SetupRouter() *gin.Engine {
 		authGroup.PUT("/me", s.handleUpdateMe)
 		authGroup.PUT("/me/password", s.handleUpdatePassword)
 		authGroup.POST("/payments/pix", s.handleCreatePixPayment)
+		authGroup.POST("/raffles/:id/orders", s.handleCreateRaffleOrder)
+		authGroup.GET("/orders/:id/status", s.handleGetOrderStatus)
+	}
+
+	// Rotas exclusivas de Administrador (RBAC)
+	adminGroup := r.Group("/api/admin", auth.AuthRequired(s.jwtSecret), auth.AdminOnly())
+	{
+		adminGroup.GET("/receipts/validate/:hash", s.handleAdminValidateReceipt)
 	}
 
 	// Consulta de status do pagamento (usada pelo polling após criação)
@@ -216,9 +243,15 @@ func (s *Server) handleGetMe(c *gin.Context) {
 		tickets = []raffle.Reservation{}
 	}
 
+	userReceipts, err := s.raffleRepo.ListReceiptsByUser(c.Request.Context(), user.ID)
+	if err != nil {
+		userReceipts = []raffle.Receipt{}
+	}
+
 	c.JSON(http.StatusOK, gin.H{
-		"user":    user,
-		"tickets": tickets,
+		"user":     user,
+		"tickets":  tickets,
+		"receipts": userReceipts,
 	})
 }
 
@@ -326,6 +359,179 @@ func (s *Server) handleGetRaffle(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{
 		"raffle": rf,
 	})
+}
+
+func (s *Server) handleListRaffleTickets(c *gin.Context) {
+	raffleID := c.Param("id")
+	rf, err := s.raffleRepo.GetRaffleByID(c.Request.Context(), raffleID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	if rf == nil || rf.Status == raffle.RaffleStatusDraft {
+		c.JSON(http.StatusNotFound, gin.H{"error": "sorteio não encontrado"})
+		return
+	}
+
+	tickets, err := s.raffleRepo.ListRaffleTickets(c.Request.Context(), raffleID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+
+	totalPaid := 0
+	totalPending := 0
+	for _, t := range tickets {
+		if t.Status == raffle.StatusPaid {
+			totalPaid++
+		} else if t.Status == raffle.StatusPending {
+			totalPending++
+		}
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"tickets":       tickets,
+		"total_paid":    totalPaid,
+		"total_pending": totalPending,
+	})
+}
+
+func (s *Server) handleCreateRaffleOrder(c *gin.Context) {
+	raffleID := c.Param("id")
+	var req CreateOrderRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "dados do pedido inválidos"})
+		return
+	}
+
+	userID := c.GetString(auth.ContextUserIDKey)
+	user, err := s.raffleRepo.GetUserByID(c.Request.Context(), userID)
+	if err != nil || user == nil {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "usuário autenticado não encontrado"})
+		return
+	}
+
+	rf, err := s.raffleRepo.GetRaffleByID(c.Request.Context(), raffleID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	if rf == nil || rf.Status == raffle.RaffleStatusDraft {
+		c.JSON(http.StatusNotFound, gin.H{"error": "sorteio não encontrado"})
+		return
+	}
+
+	ttl := 3 * time.Minute
+	var details *raffle.OrderDetails
+	if rf.RangeMode == raffle.RangeModeFixed {
+		details, err = s.raffleRepo.CreateFixedOrderTx(c.Request.Context(), raffleID, user.ID, req.Numbers, ttl)
+	} else {
+		details, err = s.raffleRepo.CreateUnlimitedOrderTx(c.Request.Context(), raffleID, user.ID, req.Quantity, ttl)
+	}
+	if err != nil {
+		switch {
+		case errors.Is(err, raffle.ErrRaffleNotFound):
+			c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+		case errors.Is(err, raffle.ErrNumbersUnavailable), errors.Is(err, raffle.ErrRaffleNotActive):
+			c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
+		case errors.Is(err, raffle.ErrInvalidOrderInput):
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		default:
+			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		}
+		return
+	}
+
+	extRef := raffle.FormatOrderExternalReference(details.Order.ID)
+	description := fmt.Sprintf("%s — %d cota(s)", rf.Title, details.Order.Quantity)
+
+	payResp, rawBody, status, err := s.mpClient.CreatePixPayment(
+		c.Request.Context(),
+		details.Order.TotalAmount,
+		user.Email,
+		extRef,
+		description,
+	)
+	if err != nil {
+		if len(rawBody) > 0 {
+			c.Data(status, "application/json", rawBody)
+			return
+		}
+		c.JSON(http.StatusBadGateway, gin.H{"error": err.Error()})
+		return
+	}
+
+	txID := fmt.Sprintf("%d", payResp.ID)
+	txData := payResp.PointOfInteraction.TransactionData
+
+	_ = s.raffleRepo.SaveOrderPaymentInfo(
+		c.Request.Context(),
+		details.Order.ID,
+		txID,
+		txData.QRCode,
+		txData.QRCodeBase64,
+		txData.TicketURL,
+	)
+
+	details.Order.MPPaymentID = txID
+	details.Order.QRCode = txData.QRCode
+	details.Order.QRCodeBase64 = txData.QRCodeBase64
+	details.Order.TicketURL = txData.TicketURL
+
+	c.JSON(http.StatusCreated, gin.H{
+		"message":         "Cotas reservadas por 3 minutos! Realize o pagamento via PIX para confirmar e emitir seus comprovantes.",
+		"order":           details.Order,
+		"tickets":         details.Tickets,
+		"mp_payment_data": payResp,
+	})
+}
+
+func (s *Server) handleGetOrderStatus(c *gin.Context) {
+	orderID := c.Param("id")
+	userID := c.GetString(auth.ContextUserIDKey)
+	userRole := c.GetString(auth.ContextUserRoleKey)
+
+	details, err := s.raffleRepo.GetOrderDetails(c.Request.Context(), orderID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	if details == nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "pedido não encontrado"})
+		return
+	}
+	if details.Order.UserID != userID && userRole != string(raffle.UserRoleAdmin) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "acesso negado a este pedido"})
+		return
+	}
+
+	// Se ainda está pendente e possui mp_payment_id, consulta a API do Mercado Pago para confirmação ativa
+	if details.Order.Status == raffle.OrderStatusPending && details.Order.MPPaymentID != "" {
+		payResp, _, _, err := s.mpClient.GetPayment(c.Request.Context(), details.Order.MPPaymentID)
+		if err == nil && payResp != nil && payResp.IsPaid() {
+			txID := fmt.Sprintf("%d", payResp.ID)
+			if confirmed, confErr := s.raffleRepo.ConfirmOrderPayment(c.Request.Context(), txID, payResp.ExternalReference, s.hmacSecret); confErr == nil && confirmed != nil {
+				details = confirmed
+			}
+		}
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"is_paid":  details.Order.Status == raffle.OrderStatusPaid,
+		"order":    details.Order,
+		"tickets":  details.Tickets,
+		"receipts": details.Receipts,
+	})
+}
+
+func (s *Server) handleAdminValidateReceipt(c *gin.Context) {
+	hash := c.Param("hash")
+	result, err := s.raffleRepo.ValidateReceiptByHash(c.Request.Context(), hash, s.hmacSecret)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, result)
 }
 
 func (s *Server) handleListNumbers(c *gin.Context) {
@@ -472,6 +678,16 @@ func (s *Server) handleWebhook(c *gin.Context) {
 
 	if payResp.IsPaid() {
 		txID := fmt.Sprintf("%d", payResp.ID)
+		if _, isOrder := raffle.ParseOrderExternalReference(payResp.ExternalReference); isOrder {
+			details, err := s.raffleRepo.ConfirmOrderPayment(c.Request.Context(), txID, payResp.ExternalReference, s.hmacSecret)
+			c.JSON(http.StatusOK, gin.H{
+				"status":        "confirmed",
+				"type":          "order",
+				"confirmed":     err == nil,
+				"order_details": details,
+			})
+			return
+		}
 		reservation, err := s.raffleRepo.ConfirmPayment(c.Request.Context(), txID, payResp.ExternalReference)
 		c.JSON(http.StatusOK, gin.H{
 			"status":      "confirmed",
@@ -607,13 +823,16 @@ func main() {
 
 	seedAdminIfConfigured(context.Background(), repo)
 
-	// Background worker para expirar reservas após 3 minutos
+	// Background worker para expirar reservas e pedidos após 3 minutos
 	go func() {
 		ticker := time.NewTicker(30 * time.Second)
 		defer ticker.Stop()
 		for range ticker.C {
 			if count, err := repo.ExpireOldReservations(context.Background()); err == nil && count > 0 {
-				log.Printf("[Worker TTL] %d reservas expiradas foram liberadas para novos compradores.", count)
+				log.Printf("[Worker TTL] %d reservas legadas expiradas foram liberadas.", count)
+			}
+			if count, err := repo.ExpireOldOrders(context.Background()); err == nil && count > 0 {
+				log.Printf("[Worker TTL] %d pedidos multi-números expirados foram liberados.", count)
 			}
 		}
 	}()
@@ -622,9 +841,10 @@ func main() {
 	userID := os.Getenv("MP_USER_ID")
 	webhookURL := os.Getenv("MP_WEBHOOK_URL")
 	jwtSecret := os.Getenv("JWT_SECRET")
+	hmacSecret := os.Getenv("RECEIPT_HMAC_SECRET")
 
 	mpClient := mercadopago.NewClient(accessToken, userID, webhookURL)
-	srv := NewServer(mpClient, repo, jwtSecret)
+	srv := NewServer(mpClient, repo, jwtSecret, hmacSecret)
 
 	router := srv.SetupRouter()
 	log.Printf("Servidor Sorteio Online iniciado na porta :%s (Banco: %s)", port, dbPath)
