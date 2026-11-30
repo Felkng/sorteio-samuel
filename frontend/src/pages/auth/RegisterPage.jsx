@@ -13,14 +13,13 @@ import {
 } from '@mui/material';
 import { Link as RouterLink, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
-
-function formatCPFInput(value) {
-  const digits = value.replace(/\D/g, '').slice(0, 11);
-  return digits
-    .replace(/(\d{3})(\d)/, '$1.$2')
-    .replace(/(\d{3})(\d)/, '$1.$2')
-    .replace(/(\d{3})(\d{1,2})$/, '$1-$2');
-}
+import {
+  formatCPF,
+  formatWhatsApp,
+  isCompleteCPF,
+  isValidEmail,
+  isValidWhatsApp,
+} from '../../utils/masks';
 
 export default function RegisterPage() {
   const { register } = useAuth();
@@ -33,12 +32,37 @@ export default function RegisterPage() {
   const [whatsapp, setWhatsapp] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [fieldErrors, setFieldErrors] = useState({});
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+
+  const clearFieldError = (field) => {
+    if (fieldErrors[field]) {
+      setFieldErrors((prev) => ({ ...prev, [field]: '' }));
+    }
+  };
+
+  const validateForm = () => {
+    const errs = {};
+    if (name.trim().length < 2) errs.name = 'Informe seu nome completo.';
+    if (!isCompleteCPF(cpf)) errs.cpf = 'Informe um CPF completo com 11 dígitos.';
+    if (!isValidWhatsApp(whatsapp)) errs.whatsapp = 'Informe o WhatsApp com DDD e 8 ou 9 dígitos.';
+    if (!email.includes('@') || !isValidEmail(email)) {
+      errs.email = 'Informe um e-mail válido contendo @ (ex: seu@email.com).';
+    }
+    if (password.length < 6) errs.password = 'A senha deve ter no mínimo 6 caracteres.';
+    return errs;
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
+    const errs = validateForm();
+    if (Object.keys(errs).length > 0) {
+      setFieldErrors(errs);
+      return;
+    }
+
     setSubmitting(true);
     try {
       await register({
@@ -72,23 +96,33 @@ export default function RegisterPage() {
           </Alert>
         )}
 
-        <Box component="form" onSubmit={handleSubmit}>
+        <Box component="form" onSubmit={handleSubmit} noValidate>
           <Stack spacing={2}>
             <TextField
               label="Nome completo"
               required
               fullWidth
               value={name}
-              onChange={(e) => setName(e.target.value)}
+              onChange={(e) => {
+                setName(e.target.value);
+                clearFieldError('name');
+              }}
+              error={Boolean(fieldErrors.name)}
+              helperText={fieldErrors.name}
             />
             <TextField
               label="CPF"
               required
               fullWidth
               value={cpf}
-              onChange={(e) => setCpf(formatCPFInput(e.target.value))}
+              onChange={(e) => {
+                setCpf(formatCPF(e.target.value));
+                clearFieldError('cpf');
+              }}
               placeholder="000.000.000-00"
-              inputProps={{ maxLength: 14 }}
+              inputProps={{ maxLength: 14, inputMode: 'numeric' }}
+              error={Boolean(fieldErrors.cpf)}
+              helperText={fieldErrors.cpf}
             />
             <TextField
               label="WhatsApp com DDD"
@@ -96,8 +130,14 @@ export default function RegisterPage() {
               required
               fullWidth
               value={whatsapp}
-              onChange={(e) => setWhatsapp(e.target.value)}
-              placeholder="11999998888"
+              onChange={(e) => {
+                setWhatsapp(formatWhatsApp(e.target.value));
+                clearFieldError('whatsapp');
+              }}
+              placeholder="(11) 99999-8888"
+              inputProps={{ maxLength: 15, inputMode: 'numeric' }}
+              error={Boolean(fieldErrors.whatsapp)}
+              helperText={fieldErrors.whatsapp}
             />
             <TextField
               label="E-mail"
@@ -105,8 +145,21 @@ export default function RegisterPage() {
               required
               fullWidth
               value={email}
-              onChange={(e) => setEmail(e.target.value)}
+              onChange={(e) => {
+                setEmail(e.target.value);
+                clearFieldError('email');
+              }}
+              onBlur={() => {
+                if (email && (!email.includes('@') || !isValidEmail(email))) {
+                  setFieldErrors((prev) => ({
+                    ...prev,
+                    email: 'Informe um e-mail válido contendo @ (ex: seu@email.com).',
+                  }));
+                }
+              }}
               placeholder="seu@email.com"
+              error={Boolean(fieldErrors.email)}
+              helperText={fieldErrors.email}
             />
             <TextField
               label="Senha"
@@ -114,8 +167,12 @@ export default function RegisterPage() {
               required
               fullWidth
               value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              helperText="Mínimo de 6 caracteres"
+              onChange={(e) => {
+                setPassword(e.target.value);
+                clearFieldError('password');
+              }}
+              error={Boolean(fieldErrors.password)}
+              helperText={fieldErrors.password || 'Mínimo de 6 caracteres'}
             />
             <Button
               type="submit"

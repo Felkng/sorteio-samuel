@@ -9,7 +9,7 @@ import LoginPage from './LoginPage';
 import * as api from '../../services/api';
 
 describe('LoginPage (/login)', () => {
-  it('autentica usuário por E-mail ou CPF e redireciona para a rota de origem', async () => {
+  it('aplica máscara de CPF automaticamente, autentica e redireciona para a rota de origem', async () => {
     const user = userEvent.setup();
     vi.spyOn(api, 'loginUser').mockResolvedValueOnce({
       token: 'jwt-123',
@@ -29,12 +29,34 @@ describe('LoginPage (/login)', () => {
       </ThemeModeProvider>
     );
 
-    await user.type(screen.getByLabelText(/E-mail ou CPF/i), '52998224725');
+    const idInput = screen.getByLabelText(/E-mail ou CPF/i);
+    await user.type(idInput, '52998224725');
+    expect(idInput).toHaveValue('529.982.247-25');
+
     await user.type(screen.getByLabelText(/Senha/i), 'secret123');
     await user.click(screen.getByRole('button', { name: /^Entrar$/i }));
 
     await waitFor(() => {
       expect(screen.getByText('Página do Sorteio')).toBeInTheDocument();
     });
+  });
+
+  it('exige @ ao digitar um e-mail inválido no login', async () => {
+    const user = userEvent.setup();
+    render(
+      <ThemeModeProvider initialMode="light">
+        <AuthProvider initialUser={null}>
+          <MemoryRouter initialEntries={['/login']}>
+            <LoginPage />
+          </MemoryRouter>
+        </AuthProvider>
+      </ThemeModeProvider>
+    );
+
+    await user.type(screen.getByLabelText(/E-mail ou CPF/i), 'usuariosemarroba.com');
+    await user.type(screen.getByLabelText(/Senha/i), 'secret123');
+    await user.click(screen.getByRole('button', { name: /^Entrar$/i }));
+
+    expect(screen.getByText(/e-mail válido contendo @/i)).toBeInTheDocument();
   });
 });

@@ -13,6 +13,12 @@ import {
 } from '@mui/material';
 import { Link as RouterLink, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
+import {
+  formatLoginIdentifier,
+  isCompleteCPF,
+  isCPFInput,
+  isValidEmail,
+} from '../../utils/masks';
 
 export default function LoginPage() {
   const { login } = useAuth();
@@ -22,13 +28,39 @@ export default function LoginPage() {
   const infoNotice = location.state?.notice || '';
 
   const [identifier, setIdentifier] = useState('');
+  const [identifierError, setIdentifierError] = useState('');
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
+  const handleIdentifierChange = (e) => {
+    const formatted = formatLoginIdentifier(e.target.value);
+    setIdentifier(formatted);
+    if (identifierError) setIdentifierError('');
+  };
+
+  const validateIdentifier = (val) => {
+    const trimmed = val.trim();
+    if (!trimmed) return 'Informe seu e-mail ou CPF.';
+    if (isCPFInput(trimmed)) {
+      if (!isCompleteCPF(trimmed)) return 'Informe os 11 dígitos do CPF.';
+      return '';
+    }
+    if (!trimmed.includes('@') || !isValidEmail(trimmed)) {
+      return 'Informe um e-mail válido contendo @ (ex: seu@email.com).';
+    }
+    return '';
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
+    const idErr = validateIdentifier(identifier);
+    if (idErr) {
+      setIdentifierError(idErr);
+      return;
+    }
+
     setSubmitting(true);
     try {
       await login({ identifier: identifier.trim(), password });
@@ -62,14 +94,17 @@ export default function LoginPage() {
           </Alert>
         )}
 
-        <Box component="form" onSubmit={handleSubmit}>
+        <Box component="form" onSubmit={handleSubmit} noValidate>
           <Stack spacing={2.5}>
             <TextField
               label="E-mail ou CPF"
               required
               fullWidth
               value={identifier}
-              onChange={(e) => setIdentifier(e.target.value)}
+              onChange={handleIdentifierChange}
+              onBlur={() => identifier && setIdentifierError(validateIdentifier(identifier))}
+              error={Boolean(identifierError)}
+              helperText={identifierError}
               placeholder="seu@email.com ou 000.000.000-00"
               autoComplete="username"
             />

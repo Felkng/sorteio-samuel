@@ -16,6 +16,7 @@ import { Navigate } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
 import { getMe, updatePassword, updateProfile } from '../../services/api';
 import StatusBadge from '../../components/common/StatusBadge';
+import { formatCPF, formatWhatsApp, isValidEmail, isValidWhatsApp } from '../../utils/masks';
 
 export default function ProfilePage() {
   const { user, isAuthenticated, setUser, logout } = useAuth();
@@ -26,7 +27,7 @@ export default function ProfilePage() {
   // Form Meus Dados
   const [name, setName] = useState(user?.name || '');
   const [email, setEmail] = useState(user?.email || '');
-  const [whatsapp, setWhatsapp] = useState(user?.whatsapp || '');
+  const [whatsapp, setWhatsapp] = useState(formatWhatsApp(user?.whatsapp || ''));
   const [profileMsg, setProfileMsg] = useState('');
   const [profileErr, setProfileErr] = useState('');
   const [savingProfile, setSavingProfile] = useState(false);
@@ -49,7 +50,7 @@ export default function ProfilePage() {
           setUser(data.user);
           setName(data.user.name || '');
           setEmail(data.user.email || '');
-          setWhatsapp(data.user.whatsapp || '');
+          setWhatsapp(formatWhatsApp(data.user.whatsapp || ''));
         }
         setTickets(data.tickets || []);
       })
@@ -70,6 +71,14 @@ export default function ProfilePage() {
     e.preventDefault();
     setProfileMsg('');
     setProfileErr('');
+    if (!email.includes('@') || !isValidEmail(email)) {
+      setProfileErr('Informe um e-mail válido contendo @.');
+      return;
+    }
+    if (!isValidWhatsApp(whatsapp)) {
+      setProfileErr('Informe um WhatsApp válido com DDD e 8 ou 9 dígitos.');
+      return;
+    }
     setSavingProfile(true);
     try {
       const data = await updateProfile({ name, email, whatsapp });
@@ -134,9 +143,16 @@ export default function ProfilePage() {
               {profileErr && <Alert severity="error" sx={{ mb: 2 }}>{profileErr}</Alert>}
               <Stack spacing={2.5}>
                 <TextField label="Nome completo" required fullWidth value={name} onChange={(e) => setName(e.target.value)} />
-                <TextField label="CPF" fullWidth value={user?.cpf || ''} disabled helperText="O CPF não pode ser alterado" />
+                <TextField label="CPF" fullWidth value={formatCPF(user?.cpf || '')} disabled helperText="O CPF não pode ser alterado" />
                 <TextField label="E-mail" type="email" required fullWidth value={email} onChange={(e) => setEmail(e.target.value)} />
-                <TextField label="WhatsApp" required fullWidth value={whatsapp} onChange={(e) => setWhatsapp(e.target.value)} />
+                <TextField
+                  label="WhatsApp"
+                  required
+                  fullWidth
+                  value={whatsapp}
+                  onChange={(e) => setWhatsapp(formatWhatsApp(e.target.value))}
+                  inputProps={{ maxLength: 15, inputMode: 'numeric' }}
+                />
                 <Button type="submit" variant="contained" color="primary" disabled={savingProfile} sx={{ borderRadius: 9999, alignSelf: 'flex-start', px: 4 }}>
                   {savingProfile ? <CircularProgress size={20} color="inherit" /> : 'Salvar Alterações'}
                 </Button>
