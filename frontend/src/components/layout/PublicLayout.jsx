@@ -13,12 +13,15 @@ import {
 import ArrowForwardIcon from '@mui/icons-material/ArrowForward';
 import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined';
 import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined';
+import PersonOutlineIcon from '@mui/icons-material/PersonOutline';
 import { Link as RouterLink, useLocation } from 'react-router-dom';
 import { useThemeMode } from '../../contexts/ThemeModeContext';
+import { useAuth } from '../../contexts/AuthContext';
 
 export default function PublicLayout({ children }) {
   const location = useLocation();
   const { mode, toggleColorMode } = useThemeMode();
+  const { user, isAuthenticated } = useAuth();
   const [scrolled, setScrolled] = useState(false);
 
   useEffect(() => {
@@ -30,6 +33,7 @@ export default function PublicLayout({ children }) {
 
   const isHome = location.pathname === '/';
   const isDark = mode === 'dark';
+  const firstName = user?.name ? user.name.split(' ')[0] : 'Perfil';
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', minHeight: '100vh', bgcolor: 'background.default' }}>
@@ -72,7 +76,7 @@ export default function PublicLayout({ children }) {
               </Typography>
             </Stack>
 
-            <Stack direction="row" alignItems="center" spacing={{ xs: 1, sm: 1.5 }}>
+            <Stack direction="row" alignItems="center" spacing={{ xs: 0.75, sm: 1.5 }}>
               <Button
                 component={RouterLink}
                 to="/"
@@ -80,7 +84,7 @@ export default function PublicLayout({ children }) {
                 sx={{
                   color: isHome ? 'text.primary' : 'text.secondary',
                   fontWeight: isHome ? 600 : 500,
-                  px: 1.5,
+                  px: 1.25,
                   '&:hover': {
                     backgroundColor: 'action.hover',
                     color: 'text.primary',
@@ -89,6 +93,37 @@ export default function PublicLayout({ children }) {
               >
                 História
               </Button>
+
+              {isAuthenticated ? (
+                <Button
+                  component={RouterLink}
+                  to="/perfil"
+                  color="inherit"
+                  startIcon={<PersonOutlineIcon fontSize="small" />}
+                  sx={{
+                    color: location.pathname === '/perfil' ? 'text.primary' : 'text.secondary',
+                    fontWeight: 500,
+                    px: 1.25,
+                    '&:hover': { backgroundColor: 'action.hover', color: 'text.primary' },
+                  }}
+                >
+                  {firstName}
+                </Button>
+              ) : (
+                <Button
+                  component={RouterLink}
+                  to="/login"
+                  color="inherit"
+                  sx={{
+                    color: location.pathname === '/login' ? 'text.primary' : 'text.secondary',
+                    fontWeight: 500,
+                    px: 1.25,
+                    '&:hover': { backgroundColor: 'action.hover', color: 'text.primary' },
+                  }}
+                >
+                  Entrar
+                </Button>
+              )}
 
               <Tooltip title={isDark ? 'Mudar para modo claro' : 'Mudar para modo escuro'}>
                 <IconButton

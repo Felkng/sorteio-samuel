@@ -1,7 +1,41 @@
 const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8080';
+const TOKEN_STORAGE_KEY = 'sorteio_samuel_token';
+
+export function getStoredToken() {
+  if (typeof window === 'undefined') return '';
+  try {
+    return window.localStorage.getItem(TOKEN_STORAGE_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+export function setStoredToken(token) {
+  if (typeof window === 'undefined') return;
+  try {
+    if (token) {
+      window.localStorage.setItem(TOKEN_STORAGE_KEY, token);
+    } else {
+      window.localStorage.removeItem(TOKEN_STORAGE_KEY);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
 
 async function request(path, options = {}) {
-  const res = await fetch(`${API_BASE_URL}${path}`, options);
+  const token = getStoredToken();
+  const headers = {
+    ...(options.headers || {}),
+  };
+  if (token && !headers.Authorization) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+
+  const res = await fetch(`${API_BASE_URL}${path}`, {
+    ...options,
+    headers,
+  });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     throw new Error(data.error || `Erro na requisição (${res.status})`);
@@ -9,6 +43,7 @@ async function request(path, options = {}) {
   return data;
 }
 
+// Fase 1 — Landing & Sorteios
 export function getLandingBlocks() {
   return request('/api/landing');
 }
@@ -21,15 +56,53 @@ export function getRaffleById(id) {
   return request(`/api/raffles/${encodeURIComponent(id)}`);
 }
 
+// Fase 2 — Autenticação & Perfil
+export function registerUser({ name, cpf, whatsapp, email, password }) {
+  return request('/api/auth/register', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name, cpf, whatsapp, email, password }),
+  });
+}
+
+export function loginUser({ identifier, password }) {
+  return request('/api/auth/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ identifier, password }),
+  });
+}
+
+export function getMe() {
+  return request('/api/me');
+}
+
+export function updateProfile({ name, email, whatsapp }) {
+  return request('/api/me', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name, email, whatsapp }),
+  });
+}
+
+export function updatePassword({ current_password, new_password }) {
+  return request('/api/me/password', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ current_password, new_password }),
+  });
+}
+
+// Números e PIX (autenticado)
 export function getNumbers() {
   return request('/api/numbers');
 }
 
-export function createPixPayment({ number, email, whatsapp }) {
+export function createPixPayment({ number }) {
   return request('/api/payments/pix', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ number, email, whatsapp }),
+    body: JSON.stringify({ number }),
   });
 }
 

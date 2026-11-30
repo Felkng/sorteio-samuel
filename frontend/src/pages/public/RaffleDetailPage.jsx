@@ -17,25 +17,23 @@ import {
   Paper,
   Snackbar,
   Stack,
-  TextField,
   Typography,
 } from '@mui/material';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
 import ConfirmationNumberIcon from '@mui/icons-material/ConfirmationNumber';
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
-import EmailIcon from '@mui/icons-material/Email';
 import EmojiEventsIcon from '@mui/icons-material/EmojiEvents';
 import HourglassEmptyIcon from '@mui/icons-material/HourglassEmpty';
 import QrCode2Icon from '@mui/icons-material/QrCode2';
-import WhatsAppIcon from '@mui/icons-material/WhatsApp';
-import { Link as RouterLink, useParams } from 'react-router-dom';
+import { Link as RouterLink, useNavigate, useParams } from 'react-router-dom';
 import {
   createPixPayment,
   getNumbers,
   getPaymentStatus,
   getRaffleById,
 } from '../../services/api';
+import { useAuth } from '../../contexts/AuthContext';
 import StatusBadge from '../../components/common/StatusBadge';
 import { BRAND_COLORS } from '../../theme/theme';
 
@@ -43,16 +41,17 @@ const TOTAL_NUMBERS = 100;
 
 export default function RaffleDetailPage() {
   const { id } = useParams();
+  const navigate = useNavigate();
+  const { user, isAuthenticated } = useAuth();
+
   const [raffle, setRaffle] = useState(null);
   const [tickets, setTickets] = useState([]);
   const [loading, setLoading] = useState(true);
   const [pageError, setPageError] = useState('');
 
-  // Form de reserva
+  // Confirmação simples de 1 clique (sem modal de digitar credenciais!)
   const [selectedNumber, setSelectedNumber] = useState(null);
-  const [openReserveDialog, setOpenReserveDialog] = useState(false);
-  const [email, setEmail] = useState('');
-  const [whatsapp, setWhatsapp] = useState('');
+  const [openConfirmDialog, setOpenConfirmDialog] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [reserveError, setReserveError] = useState('');
 
@@ -98,14 +97,12 @@ export default function RaffleDetailPage() {
     };
   }, [id, fetchNumbers]);
 
-  // Atualização periódica dos números enquanto o sorteio estiver ativo
   useEffect(() => {
     if (raffle?.status !== 'active') return undefined;
     const interval = setInterval(fetchNumbers, 5000);
     return () => clearInterval(interval);
   }, [raffle, fetchNumbers]);
 
-  // Cronômetro regressivo de 3 minutos
   useEffect(() => {
     if (!openQrDialog || isPaidSuccess || isExpired) return undefined;
     const timer = setInterval(() => {
@@ -121,7 +118,6 @@ export default function RaffleDetailPage() {
     return () => clearInterval(timer);
   }, [openQrDialog, isPaidSuccess, isExpired, fetchNumbers]);
 
-  // Polling de confirmação de pagamento
   useEffect(() => {
     const paymentId = paymentData?.mp_payment_data?.id;
     if (!openQrDialog || !paymentId || isPaidSuccess || isExpired) return undefined;
@@ -175,29 +171,28 @@ export default function RaffleDetailPage() {
       return;
     }
 
-    setSelectedNumber(num);
-    setEmail('');
-    setWhatsapp('');
-    setReserveError('');
-    setOpenReserveDialog(true);
-  };
-
-  const handleReserveSubmit = async (e) => {
-    e.preventDefault();
-    if (!email || !whatsapp) {
-      setReserveError('Por favor preencha o E-mail e o WhatsApp.');
+    // Se não estiver autenticado, redireciona para login preservando retorno
+    if (!isAuthenticated) {
+      navigate('/login', {
+        state: {
+          from: `/sorteios/${id}`,
+          notice: `Entre ou crie sua conta para reservar o bilhete #${num}.`,
+        },
+      });
       return;
     }
 
+    setSelectedNumber(num);
+    setReserveError('');
+    setOpenConfirmDialog(true);
+  };
+
+  const handleConfirmReserve = async () => {
     setSubmitting(true);
     setReserveError('');
     try {
-      const data = await createPixPayment({
-        number: selectedNumber,
-        email: email.trim(),
-        whatsapp: whatsapp.trim(),
-      });
-      setOpenReserveDialog(false);
+      const data = await createPixPayment({ number: selectedNumber });
+      setOpenConfirmDialog(false);
       setPaymentData(data);
       setIsPaidSuccess(false);
       setTimeLeft(180);
@@ -374,70 +369,42 @@ export default function RaffleDetailPage() {
         </Grid>
       )}
 
-      {/* Modal 1: Dados de Reserva */}
+      {/* Modal 1: Confirmação rápida de 1 clique (usuário já autenticado) */}
       <Dialog
-        open={openReserveDialog}
-        onClose={() => !submitting && setOpenReserveDialog(false)}
+        open={openConfirmDialog}
+        onClose={() => !submitting && setOpenConfirmDialog(false)}
         maxWidth="xs"
         fullWidth
       >
-        <form onSubmit={handleReserveSubmit}>
-          <DialogTitle sx={{ fontWeight: 'bold' }}>
-            Reservar Bilhete #{selectedNumber}
-          </DialogTitle>
-          <DialogContent>
-            <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-              Valor: <strong>R$ 1,00</strong>. Informe seu E-mail e WhatsApp para gerar o QR Code PIX.
-            </Typography>
-
-            {reserveError && (
-              <Alert severity="error" sx={{ mb: 2 }}>
-                {reserveError}
-              </Alert>
-            )}
-
-            <Stack spacing={2} sx={{ mt: 1 }}>
-              <TextField
-                label="Seu E-mail"
-                type="email"
-                required
-                fullWidth
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="exemplo@gmail.com"
-                InputProps={{
-                  startAdornment: <EmailIcon sx={{ color: 'action.active', mr: 1 }} />,
-                }}
-              />
-              <TextField
-                label="WhatsApp / Celular com DDD"
-                type="tel"
-                required
-                fullWidth
-                value={whatsapp}
-                onChange={(e) => setWhatsapp(e.target.value)}
-                placeholder="11999998888"
-                InputProps={{
-                  startAdornment: <WhatsAppIcon sx={{ color: BRAND_COLORS.primary, mr: 1 }} />,
-                }}
-              />
-            </Stack>
-          </DialogContent>
-          <DialogActions sx={{ p: 2 }}>
-            <Button onClick={() => setOpenReserveDialog(false)} disabled={submitting}>
-              Cancelar
-            </Button>
-            <Button
-              type="submit"
-              variant="contained"
-              color="primary"
-              disabled={submitting}
-              startIcon={submitting ? <CircularProgress size={20} color="inherit" /> : <QrCode2Icon />}
-            >
-              {submitting ? 'Gerando PIX...' : 'Gerar PIX (R$ 1,00)'}
-            </Button>
-          </DialogActions>
-        </form>
+        <DialogTitle sx={{ fontWeight: 'bold' }}>
+          Confirmar Bilhete #{selectedNumber}
+        </DialogTitle>
+        <DialogContent>
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+            Olá, <strong>{user?.name}</strong>! Deseja reservar o bilhete <strong>#{selectedNumber}</strong> pelo valor de{' '}
+            <strong>R$ 1,00</strong>?
+          </Typography>
+          {reserveError && (
+            <Alert severity="error" sx={{ mt: 1 }}>
+              {reserveError}
+            </Alert>
+          )}
+        </DialogContent>
+        <DialogActions sx={{ p: 2 }}>
+          <Button onClick={() => setOpenConfirmDialog(false)} disabled={submitting}>
+            Cancelar
+          </Button>
+          <Button
+            onClick={handleConfirmReserve}
+            variant="contained"
+            color="primary"
+            disabled={submitting}
+            startIcon={submitting ? <CircularProgress size={20} color="inherit" /> : <QrCode2Icon />}
+            sx={{ borderRadius: 9999 }}
+          >
+            {submitting ? 'Gerando PIX...' : 'Gerar PIX (R$ 1,00)'}
+          </Button>
+        </DialogActions>
       </Dialog>
 
       {/* Modal 2: QR Code PIX */}
