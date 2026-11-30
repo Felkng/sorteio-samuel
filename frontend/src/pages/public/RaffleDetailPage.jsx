@@ -16,6 +16,7 @@ import {
   Grid,
   Paper,
   Stack,
+  TextField,
   Typography,
 } from '@mui/material';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
@@ -25,64 +26,70 @@ import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import EmojiEventsIcon from '@mui/icons-material/EmojiEvents';
 import HourglassEmptyIcon from '@mui/icons-material/HourglassEmpty';
 import QrCode2Icon from '@mui/icons-material/QrCode2';
+import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import { Link as RouterLink, useNavigate, useParams } from 'react-router-dom';
 import {
-  createPixPayment,
-  getNumbers,
-  getPaymentStatus,
+  createRaffleOrder,
+  getOrderStatus,
   getRaffleById,
+  getRaffleTickets,
 } from '../../services/api';
 import { useAuth } from '../../contexts/AuthContext';
 import { useNotification } from '../../contexts/NotificationContext';
 import StatusBadge from '../../components/common/StatusBadge';
+import ReceiptCard from '../../components/common/ReceiptCard';
 import { BRAND_COLORS } from '../../theme/theme';
 
-const TOTAL_NUMBERS = 100;
+function formatBRL(value) {
+  return `R$ ${Number(value || 0).toFixed(2).replace('.', ',')}`;
+}
 
 export default function RaffleDetailPage() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { user, isAuthenticated } = useAuth();
-  const { notifySuccess } = useNotification();
+  const { isAuthenticated } = useAuth();
+  const { notifySuccess, notifyError } = useNotification();
 
   const [raffle, setRaffle] = useState(null);
   const [tickets, setTickets] = useState([]);
   const [loading, setLoading] = useState(true);
   const [pageError, setPageError] = useState('');
 
-  // Confirmação simples de 1 clique (sem modal de digitar credenciais!)
-  const [selectedNumber, setSelectedNumber] = useState(null);
-  const [openConfirmDialog, setOpenConfirmDialog] = useState(false);
+  // Seleção múltipla (modo fixed) e quantidade (modo unlimited)
+  const [selectedNumbers, setSelectedNumbers] = useState([]);
+  const [quantity, setQuantity] = useState(5);
   const [submitting, setSubmitting] = useState(false);
-  const [reserveError, setReserveError] = useState('');
 
-  // Modal do QR Code
+  // Modal do QR Code Unificado & Comprovantes
   const [openQrDialog, setOpenQrDialog] = useState(false);
-  const [paymentData, setPaymentData] = useState(null);
+  const [activeOrder, setActiveOrder] = useState(null);
+  const [orderTickets, setOrderTickets] = useState([]);
+  const [orderReceipts, setOrderReceipts] = useState([]);
   const [isPaidSuccess, setIsPaidSuccess] = useState(false);
   const [timeLeft, setTimeLeft] = useState(180);
   const [isExpired, setIsExpired] = useState(false);
 
-  const fetchNumbers = useCallback(async () => {
+  const fetchTickets = useCallback(async () => {
     try {
-      const data = await getNumbers();
+      const data = await getRaffleTickets(id);
       setTickets(data.tickets || []);
     } catch (err) {
-      console.error('Erro ao buscar números:', err);
+      console.error('Erro ao buscar bilhetes do sorteio:', err);
     }
-  }, []);
+  }, [id]);
 
   useEffect(() => {
     let active = true;
     setLoading(true);
     setPageError('');
+    setSelectedNumbers([]);
 
     getRaffleById(id)
       .then(async (data) => {
         if (!active) return;
         setRaffle(data.raffle);
         if (data.raffle?.status === 'active') {
-          await fetchNumbers();
+          await fetchTickets();
         }
       })
       .catch((err) => {
@@ -95,13 +102,13 @@ export default function RaffleDetailPage() {
     return () => {
       active = false;
     };
-  }, [id, fetchNumbers]);
+  }, [id, fetchTickets]);
 
   useEffect(() => {
     if (raffle?.status !== 'active') return undefined;
-    const interval = setInterval(fetchNumbers, 5000);
+    const interval = setInterval(fetchTickets, 5000);
     return () => clearInterval(interval);
-  }, [raffle, fetchNumbers]);
+  }, [raffle, fetchTickets]);
 
   useEffect(() => {
     if (!openQrDialog || isPaidSuccess || isExpired) return undefined;
@@ -109,33 +116,36 @@ export default function RaffleDetailPage() {
       setTimeLeft((prev) => {
         if (prev <= 1) {
           setIsExpired(true);
-          fetchNumbers();
+          fetchTickets();
           return 0;
         }
         return prev - 1;
       });
     }, 1000);
     return () => clearInterval(timer);
-  }, [openQrDialog, isPaidSuccess, isExpired, fetchNumbers]);
+  }, [openQrDialog, isPaidSuccess, isExpired, fetchTickets]);
 
   useEffect(() => {
-    const paymentId = paymentData?.mp_payment_data?.id;
-    if (!openQrDialog || !paymentId || isPaidSuccess || isExpired) return undefined;
+    const orderId = activeOrder?.id;
+    if (!openQrDialog || !orderId || isPaidSuccess || isExpired) return undefined;
 
     const pollInterval = setInterval(async () => {
       try {
-        const data = await getPaymentStatus(paymentId);
+        const data = await getOrderStatus(orderId);
         if (data.is_paid) {
           setIsPaidSuccess(true);
-          fetchNumbers();
+          setActiveOrder(data.order || activeOrder);
+          setOrderTickets(data.tickets || orderTickets);
+          setOrderReceipts(data.receipts || []);
+          fetchTickets();
         }
       } catch (err) {
-        console.error('Erro no polling do pagamento:', err);
+        console.error('Erro no polling do pedido:', err);
       }
     }, 3000);
 
     return () => clearInterval(pollInterval);
-  }, [openQrDialog, paymentData, isPaidSuccess, isExpired, fetchNumbers]);
+  }, [openQrDialog, activeOrder, orderTickets, isPaidSuccess, isExpired, fetchTickets]);
 
   const ticketMap = useMemo(() => {
     const map = {};
@@ -145,9 +155,15 @@ export default function RaffleDetailPage() {
     return map;
   }, [tickets]);
 
+  const rangeStart = raffle?.range_start || 1;
+  const rangeEnd = raffle?.range_end || 100;
+  const isUnlimited = raffle?.range_mode === 'unlimited';
+  const totalFixedNumbers = isUnlimited ? 0 : Math.max(0, rangeEnd - rangeStart + 1);
+  const ticketPrice = Number(raffle?.ticket_price || 1);
+
   const countPaid = tickets.filter((t) => t.status === 'paid').length;
   const countPending = tickets.filter((t) => t.status === 'pending').length;
-  const countAvailable = TOTAL_NUMBERS - countPaid - countPending;
+  const countAvailable = Math.max(0, totalFixedNumbers - countPaid - countPending);
 
   const formatTimer = (seconds) => {
     const mins = Math.floor(seconds / 60);
@@ -155,52 +171,52 @@ export default function RaffleDetailPage() {
     return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
   };
 
-  const handleCardClick = (num) => {
+  const handleToggleNumber = (num) => {
     if (raffle?.status !== 'active') return;
     const ticket = ticketMap[num];
-    if (ticket?.status === 'paid') return;
+    if (ticket?.status === 'paid' || ticket?.status === 'pending') return;
 
-    if (ticket?.status === 'pending' && ticket.qr_code_base64) {
-      setPaymentData({
-        ticket,
-        mp_payment_data: { id: ticket.transaction_id },
-      });
-      setIsPaidSuccess(false);
-      setIsExpired(false);
-      setOpenQrDialog(true);
-      return;
-    }
+    setSelectedNumbers((prev) =>
+      prev.includes(num) ? prev.filter((n) => n !== num) : [...prev, num].sort((a, b) => a - b)
+    );
+  };
 
-    // Se não estiver autenticado, redireciona para login preservando retorno
+  const handleCheckout = async () => {
     if (!isAuthenticated) {
       navigate('/login', {
         state: {
           from: `/sorteios/${id}`,
-          notice: `Entre ou crie sua conta para reservar o bilhete #${num}.`,
+          notice: 'Entre ou crie sua conta para reservar seus números e gerar o PIX.',
         },
       });
       return;
     }
 
-    setSelectedNumber(num);
-    setReserveError('');
-    setOpenConfirmDialog(true);
-  };
+    const payload = isUnlimited ? { quantity: Number(quantity) } : { numbers: selectedNumbers };
+    if (!isUnlimited && selectedNumbers.length === 0) {
+      notifyError('Selecione ao menos um número disponível.');
+      return;
+    }
+    if (isUnlimited && (!quantity || Number(quantity) < 1)) {
+      notifyError('Informe ao menos 1 cota para participar.');
+      return;
+    }
 
-  const handleConfirmReserve = async () => {
     setSubmitting(true);
-    setReserveError('');
     try {
-      const data = await createPixPayment({ number: selectedNumber });
-      setOpenConfirmDialog(false);
-      setPaymentData(data);
+      const data = await createRaffleOrder(id, payload);
+      setSelectedNumbers([]);
+      setActiveOrder(data.order);
+      setOrderTickets(data.tickets || []);
+      setOrderReceipts([]);
       setIsPaidSuccess(false);
       setTimeLeft(180);
       setIsExpired(false);
       setOpenQrDialog(true);
-      fetchNumbers();
+      fetchTickets();
     } catch (err) {
-      setReserveError(err.message || 'Erro ao gerar o PIX.');
+      notifyError(err.message || 'Erro ao gerar o PIX unificado.');
+      fetchTickets();
     } finally {
       setSubmitting(false);
     }
@@ -234,9 +250,11 @@ export default function RaffleDetailPage() {
   }
 
   const isActive = raffle.status === 'active';
+  const selectedTotal = selectedNumbers.length * ticketPrice;
+  const unlimitedTotal = Math.max(0, Number(quantity || 0)) * ticketPrice;
 
   return (
-    <Container maxWidth="lg" sx={{ mt: 4 }}>
+    <Container maxWidth="lg" sx={{ mt: 4, pb: selectedNumbers.length > 0 ? 12 : 4 }}>
       <Button
         component={RouterLink}
         to="/sorteios"
@@ -250,9 +268,17 @@ export default function RaffleDetailPage() {
       <Paper elevation={0} sx={{ p: 3, mb: 4, borderRadius: 3, border: '1px solid', borderColor: 'divider' }}>
         <Grid container spacing={2} alignItems="center">
           <Grid item xs={12} md={7}>
-            <Stack direction="row" spacing={1.5} alignItems="center" mb={1}>
+            <Stack direction="row" spacing={1.5} alignItems="center" mb={1} flexWrap="wrap" useFlexGap>
               <StatusBadge status={raffle.status} />
-              <Chip label="PIX de R$ 1,00" color="secondary" size="small" sx={{ fontWeight: 700 }} />
+              <Chip
+                label={`PIX de ${formatBRL(ticketPrice)} por cota`}
+                color="secondary"
+                size="small"
+                sx={{ fontWeight: 700 }}
+              />
+              {isUnlimited && (
+                <Chip label="Faixa Ilimitada · Automática" variant="outlined" size="small" />
+              )}
             </Stack>
             <Typography variant="h4" component="h1" gutterBottom>
               {raffle.title}
@@ -264,14 +290,22 @@ export default function RaffleDetailPage() {
 
           {isActive && (
             <Grid item xs={12} md={5}>
-              <Stack direction="row" spacing={1} flexWrap="wrap" justifyContent={{ xs: 'flex-start', md: 'flex-end' }} useFlexGap>
-                <Chip
-                  icon={<ConfirmationNumberIcon />}
-                  label={`Disponíveis: ${countAvailable}`}
-                  color="primary"
-                  variant="outlined"
-                  sx={{ fontWeight: 700 }}
-                />
+              <Stack
+                direction="row"
+                spacing={1}
+                flexWrap="wrap"
+                justifyContent={{ xs: 'flex-start', md: 'flex-end' }}
+                useFlexGap
+              >
+                {!isUnlimited && (
+                  <Chip
+                    icon={<ConfirmationNumberIcon />}
+                    label={`Disponíveis: ${countAvailable}`}
+                    color="primary"
+                    variant="outlined"
+                    sx={{ fontWeight: 700 }}
+                  />
+                )}
                 <Chip
                   icon={<HourglassEmptyIcon />}
                   label={`Reservados: ${countPending}`}
@@ -292,7 +326,10 @@ export default function RaffleDetailPage() {
 
       {/* Sorteio encerrado / sorteado */}
       {!isActive ? (
-        <Paper elevation={0} sx={{ p: 4, borderRadius: 3, border: '1px solid', borderColor: 'info.main', textAlign: 'center' }}>
+        <Paper
+          elevation={0}
+          sx={{ p: 4, borderRadius: 3, border: '1px solid', borderColor: 'info.main', textAlign: 'center' }}
+        >
           <Alert severity="info" sx={{ mb: 3, justifyContent: 'center' }}>
             Este sorteio já foi encerrado e não aceita novas participações.
           </Alert>
@@ -310,122 +347,261 @@ export default function RaffleDetailPage() {
             </Box>
           )}
         </Paper>
-      ) : (
-        /* Grade de Números 1 a 100 */
-        <Grid container spacing={1.5}>
-          {Array.from({ length: TOTAL_NUMBERS }, (_, i) => i + 1).map((num) => {
-            const ticket = ticketMap[num];
-            const isPaid = ticket?.status === 'paid';
-            const isPending = ticket?.status === 'pending';
-
-            const statusLabel = isPaid ? 'PAGO' : isPending ? 'Pendente' : 'Disponível';
-
-            return (
-              <Grid item xs={3} sm={2.4} md={1.2} key={num}>
-                <Card
-                  onClick={() => handleCardClick(num)}
-                  sx={(t) => {
-                    const isDark = t.palette.mode === 'dark';
-                    let bgColor = isDark ? t.palette.background.paper : '#ffffff';
-                    let borderColor = isDark ? 'rgba(255,255,255,0.14)' : '#cbd5e1';
-                    let textColor = t.palette.text.primary;
-
-                    if (isPaid) {
-                      bgColor = isDark ? 'rgba(117, 184, 128, 0.2)' : '#e6f4e8';
-                      borderColor = BRAND_COLORS.primary;
-                      textColor = isDark ? '#a7e0b0' : '#21572b';
-                    } else if (isPending) {
-                      bgColor = isDark ? 'rgba(230, 222, 6, 0.16)' : '#fcfad2';
-                      borderColor = BRAND_COLORS.warning;
-                      textColor = isDark ? '#f5ef7a' : '#5c5900';
-                    }
-
-                    return {
-                      backgroundColor: bgColor,
-                      border: `2px solid ${borderColor}`,
-                      color: textColor,
-                      cursor: isPaid ? 'not-allowed' : 'pointer',
-                      transition: 'all 0.2s ease',
-                      '&:hover': {
-                        transform: isPaid ? 'none' : 'translateY(-3px)',
-                        boxShadow: isPaid ? 0 : 3,
-                        borderColor: isPaid ? borderColor : BRAND_COLORS.primary,
-                      },
-                    };
-                  }}
-                >
-                  <CardContent sx={{ p: '12px !important', textAlign: 'center' }}>
-                    <Typography variant="h6" fontWeight="bold" color="inherit">
-                      #{num}
-                    </Typography>
-                    <Typography variant="caption" sx={{ color: 'inherit', fontWeight: 500 }}>
-                      {statusLabel}
-                    </Typography>
-                  </CardContent>
-                </Card>
-              </Grid>
-            );
-          })}
-        </Grid>
-      )}
-
-      {/* Modal 1: Confirmação rápida de 1 clique (usuário já autenticado) */}
-      <Dialog
-        open={openConfirmDialog}
-        onClose={() => !submitting && setOpenConfirmDialog(false)}
-        maxWidth="xs"
-        fullWidth
-      >
-        <DialogTitle sx={{ fontWeight: 'bold' }}>
-          Confirmar Bilhete #{selectedNumber}
-        </DialogTitle>
-        <DialogContent>
-          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-            Olá, <strong>{user?.name}</strong>! Deseja reservar o bilhete <strong>#{selectedNumber}</strong> pelo valor de{' '}
-            <strong>R$ 1,00</strong>?
-          </Typography>
-          {reserveError && (
-            <Alert severity="error" sx={{ mt: 1 }}>
-              {reserveError}
-            </Alert>
-          )}
-        </DialogContent>
-        <DialogActions sx={{ p: 2 }}>
-          <Button onClick={() => setOpenConfirmDialog(false)} disabled={submitting}>
-            Cancelar
-          </Button>
-          <Button
-            onClick={handleConfirmReserve}
-            variant="contained"
-            color="primary"
-            disabled={submitting}
-            startIcon={submitting ? <CircularProgress size={20} color="inherit" /> : <QrCode2Icon />}
-            sx={{ borderRadius: 9999 }}
-          >
-            {submitting ? 'Gerando PIX...' : 'Gerar PIX (R$ 1,00)'}
-          </Button>
-        </DialogActions>
-      </Dialog>
-
-      {/* Modal 2: QR Code PIX */}
-      <Dialog open={openQrDialog} onClose={() => setOpenQrDialog(false)} maxWidth="sm" fullWidth>
-        <DialogTitle sx={{ fontWeight: 'bold', textAlign: 'center' }}>
-          {isPaidSuccess ? 'Pagamento Confirmado!' : `Pagamento PIX — Bilhete #${paymentData?.ticket?.number}`}
-        </DialogTitle>
-        <DialogContent sx={{ textAlign: 'center' }}>
-          {isPaidSuccess ? (
-            <Box py={3}>
-              <CheckCircleOutlineIcon sx={{ fontSize: 72, color: 'primary.main', mb: 2 }} />
-              <Typography variant="h5" fontWeight="bold" color="primary.dark" gutterBottom>
-                Parabéns!
+      ) : isUnlimited ? (
+        /* Modo Faixa Ilimitada: Seletor de Quantidade */
+        <Paper
+          elevation={0}
+          sx={{ p: { xs: 3, md: 4 }, borderRadius: 4, border: '1px solid', borderColor: 'divider', maxWidth: 600, mx: 'auto' }}
+        >
+          <Stack spacing={3}>
+            <Box>
+              <Typography variant="h6" fontWeight={700} gutterBottom>
+                Escolha quantas cotas deseja comprar
               </Typography>
-              <Typography variant="body1">
-                Seu pagamento foi confirmado. Número{' '}
-                <strong>#{paymentData?.ticket?.number}</strong> agora é oficialmente seu!
+              <Typography variant="body2" color="text.secondary">
+                Seus números da sorte exclusivos serão gerados automaticamente no ato da reserva, com 1 QR Code PIX unificado e comprovantes individuais.
               </Typography>
             </Box>
+
+            <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+              {[1, 5, 10, 20].map((preset) => (
+                <Button
+                  key={preset}
+                  variant={Number(quantity) === preset ? 'contained' : 'outlined'}
+                  onClick={() => setQuantity(preset)}
+                  sx={{ borderRadius: 9999, minWidth: 72 }}
+                >
+                  +{preset}
+                </Button>
+              ))}
+            </Stack>
+
+            <TextField
+              label="Quantidade de cotas"
+              type="number"
+              value={quantity}
+              onChange={(e) => setQuantity(Math.max(1, Math.min(500, parseInt(e.target.value || '1', 10))))}
+              inputProps={{ min: 1, max: 500 }}
+              fullWidth
+            />
+
+            <Divider />
+
+            <Stack direction="row" justifyContent="space-between" alignItems="center">
+              <Box>
+                <Typography variant="caption" color="text.secondary">
+                  Valor total ({quantity} {Number(quantity) === 1 ? 'cota' : 'cotas'})
+                </Typography>
+                <Typography variant="h5" fontWeight={700} color="primary.main">
+                  {formatBRL(unlimitedTotal)}
+                </Typography>
+              </Box>
+              <Button
+                variant="contained"
+                size="large"
+                disabled={submitting}
+                onClick={handleCheckout}
+                startIcon={submitting ? <CircularProgress size={18} color="inherit" /> : <QrCode2Icon />}
+                sx={{ borderRadius: 9999, px: 3.5 }}
+              >
+                {submitting ? 'Gerando PIX...' : 'Gerar PIX Unificado'}
+              </Button>
+            </Stack>
+          </Stack>
+        </Paper>
+      ) : (
+        /* Modo Faixa Fixa: Grade com Seleção Múltipla */
+        <Box>
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+            Toque em um ou mais números disponíveis para selecioná-los e pagar tudo em um único QR Code PIX.
+          </Typography>
+          <Grid container spacing={1.5}>
+            {Array.from({ length: totalFixedNumbers }, (_, i) => rangeStart + i).map((num) => {
+              const ticket = ticketMap[num];
+              const isPaid = ticket?.status === 'paid';
+              const isPending = ticket?.status === 'pending';
+              const isSelected = selectedNumbers.includes(num);
+
+              const statusLabel = isPaid
+                ? 'PAGO'
+                : isPending
+                ? 'Reservado'
+                : isSelected
+                ? 'Selecionado'
+                : 'Disponível';
+
+              return (
+                <Grid item xs={3} sm={2.4} md={1.2} key={num}>
+                  <Card
+                    onClick={() => handleToggleNumber(num)}
+                    sx={(t) => {
+                      const isDark = t.palette.mode === 'dark';
+                      let bgColor = isDark ? t.palette.background.paper : '#ffffff';
+                      let borderColor = isDark ? 'rgba(255,255,255,0.14)' : '#cbd5e1';
+                      let textColor = t.palette.text.primary;
+
+                      if (isPaid) {
+                        bgColor = isDark ? 'rgba(117, 184, 128, 0.2)' : '#e6f4e8';
+                        borderColor = BRAND_COLORS.primary;
+                        textColor = isDark ? '#a7e0b0' : '#21572b';
+                      } else if (isPending) {
+                        bgColor = isDark ? 'rgba(230, 222, 6, 0.16)' : '#fcfad2';
+                        borderColor = BRAND_COLORS.warning;
+                        textColor = isDark ? '#f5ef7a' : '#5c5900';
+                      } else if (isSelected) {
+                        bgColor = BRAND_COLORS.primary;
+                        borderColor = BRAND_COLORS.primary;
+                        textColor = '#0B0F0D';
+                      }
+
+                      const disabled = isPaid || isPending;
+
+                      return {
+                        backgroundColor: bgColor,
+                        border: `2px solid ${borderColor}`,
+                        color: textColor,
+                        cursor: disabled ? 'not-allowed' : 'pointer',
+                        transition: 'all 0.2s ease',
+                        '&:hover': {
+                          transform: disabled ? 'none' : 'translateY(-3px)',
+                          boxShadow: disabled ? 0 : 3,
+                          borderColor: disabled ? borderColor : BRAND_COLORS.primary,
+                        },
+                      };
+                    }}
+                  >
+                    <CardContent sx={{ p: '12px !important', textAlign: 'center' }}>
+                      <Typography variant="h6" fontWeight="bold" color="inherit">
+                        #{num}
+                      </Typography>
+                      <Typography variant="caption" sx={{ color: 'inherit', fontWeight: 500 }}>
+                        {statusLabel}
+                      </Typography>
+                    </CardContent>
+                  </Card>
+                </Grid>
+              );
+            })}
+          </Grid>
+        </Box>
+      )}
+
+      {/* Barra flutuante de checkout múltiplo (modo fixo) */}
+      {isActive && !isUnlimited && selectedNumbers.length > 0 && (
+        <Box
+          sx={{
+            position: 'fixed',
+            bottom: 16,
+            left: 0,
+            right: 0,
+            zIndex: 1200,
+            px: 2,
+            pointerEvents: 'none',
+          }}
+        >
+          <Container maxWidth="md" sx={{ pointerEvents: 'auto' }}>
+            <Paper
+              elevation={8}
+              sx={{
+                p: 2,
+                borderRadius: 4,
+                border: '1px solid',
+                borderColor: 'primary.main',
+                bgcolor: 'background.paper',
+              }}
+            >
+              <Stack
+                direction={{ xs: 'column', sm: 'row' }}
+                spacing={2}
+                alignItems={{ xs: 'stretch', sm: 'center' }}
+                justifyContent="space-between"
+              >
+                <Box sx={{ minWidth: 0 }}>
+                  <Typography variant="subtitle2" fontWeight={700}>
+                    {selectedNumbers.length}{' '}
+                    {selectedNumbers.length === 1 ? 'número selecionado' : 'números selecionados'} ·{' '}
+                    <Box component="span" sx={{ color: 'primary.main' }}>
+                      {formatBRL(selectedTotal)}
+                    </Box>
+                  </Typography>
+                  <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap sx={{ mt: 0.75 }}>
+                    {selectedNumbers.slice(0, 10).map((n) => (
+                      <Chip
+                        key={n}
+                        label={`#${n}`}
+                        size="small"
+                        onDelete={() => handleToggleNumber(n)}
+                      />
+                    ))}
+                    {selectedNumbers.length > 10 && (
+                      <Chip label={`+${selectedNumbers.length - 10}`} size="small" variant="outlined" />
+                    )}
+                  </Stack>
+                </Box>
+
+                <Stack direction="row" spacing={1} justifyContent="flex-end" flexShrink={0}>
+                  <Button
+                    variant="text"
+                    color="inherit"
+                    size="small"
+                    startIcon={<DeleteOutlineIcon />}
+                    onClick={() => setSelectedNumbers([])}
+                    disabled={submitting}
+                  >
+                    Limpar
+                  </Button>
+                  <Button
+                    variant="contained"
+                    color="primary"
+                    disabled={submitting}
+                    onClick={handleCheckout}
+                    startIcon={submitting ? <CircularProgress size={18} color="inherit" /> : <QrCode2Icon />}
+                    sx={{ borderRadius: 9999, px: 3 }}
+                  >
+                    {submitting ? 'Gerando PIX...' : `Gerar PIX Unificado (${formatBRL(selectedTotal)})`}
+                  </Button>
+                </Stack>
+              </Stack>
+            </Paper>
+          </Container>
+        </Box>
+      )}
+
+      {/* Modal: QR Code PIX Unificado & Comprovantes Individuais */}
+      <Dialog open={openQrDialog} onClose={() => setOpenQrDialog(false)} maxWidth="sm" fullWidth>
+        <DialogTitle sx={{ fontWeight: 'bold', textAlign: 'center' }}>
+          {isPaidSuccess
+            ? 'Pagamento Confirmado!'
+            : `PIX Unificado — ${orderTickets.length} ${orderTickets.length === 1 ? 'Cota' : 'Cotas'}`}
+        </DialogTitle>
+        <DialogContent>
+          {isPaidSuccess ? (
+            <Stack spacing={2.5} py={1}>
+              <Box textAlign="center">
+                <CheckCircleOutlineIcon sx={{ fontSize: 64, color: 'primary.main', mb: 1 }} />
+                <Typography variant="h6" fontWeight="bold" color="primary.main">
+                  Seus bilhetes estão confirmados!
+                </Typography>
+                <Typography variant="body2" color="text.secondary">
+                  Abaixo estão seus comprovantes individuais com QR Code e assinatura antifraude. Eles também ficam salvos no seu Perfil.
+                </Typography>
+              </Box>
+              {orderReceipts.map((rc) => (
+                <ReceiptCard key={rc.id} receipt={rc} compact />
+              ))}
+            </Stack>
           ) : (
-            <Box>
+            <Box sx={{ textAlign: 'center' }}>
+              <Stack direction="row" spacing={0.75} justifyContent="center" flexWrap="wrap" useFlexGap sx={{ mb: 1.5 }}>
+                {orderTickets.map((t) => (
+                  <Chip key={t.id || t.number} label={`#${t.number}`} size="small" color="primary" variant="outlined" />
+                ))}
+              </Stack>
+
+              <Typography variant="subtitle1" fontWeight={700} gutterBottom>
+                Valor total: {formatBRL(activeOrder?.total_amount)}
+              </Typography>
+
               <Typography variant="body2" color="text.secondary" gutterBottom>
                 Escaneie o QR Code abaixo com o aplicativo do seu banco:
               </Typography>
@@ -433,7 +609,7 @@ export default function RaffleDetailPage() {
               <Box my={1.5}>
                 {isExpired ? (
                   <Alert severity="error">
-                    <strong>Tempo de reserva esgotado (3 minutos).</strong> O bilhete foi liberado para outros participantes.
+                    <strong>Tempo de reserva esgotado (3 minutos).</strong> Os bilhetes foram liberados para outros participantes.
                   </Alert>
                 ) : (
                   <Chip
@@ -445,11 +621,11 @@ export default function RaffleDetailPage() {
                 )}
               </Box>
 
-              {paymentData?.ticket?.qr_code_base64 && (
+              {activeOrder?.qr_code_base64 && (
                 <Box
                   component="img"
-                  src={`data:image/png;base64,${paymentData.ticket.qr_code_base64}`}
-                  alt="QR Code PIX"
+                  src={`data:image/png;base64,${activeOrder.qr_code_base64}`}
+                  alt="QR Code PIX Unificado"
                   sx={{
                     width: 240,
                     height: 240,
@@ -471,7 +647,7 @@ export default function RaffleDetailPage() {
                 size="large"
                 disabled={isExpired}
                 startIcon={<ContentCopyIcon />}
-                onClick={() => copyToClipboard(paymentData?.ticket?.qr_code)}
+                onClick={() => copyToClipboard(activeOrder?.qr_code)}
                 sx={{ py: 1.5, fontWeight: 'bold' }}
               >
                 Copiar Código PIX Copia e Cola

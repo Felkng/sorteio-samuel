@@ -109,3 +109,24 @@ export function createPixPayment({ number }) {
 export function getPaymentStatus(paymentId) {
   return request(`/api/payments/${encodeURIComponent(paymentId)}`);
 }
+
+// Fase 3 — Pedidos Multi-Números, Alocação Ilimitada, Comprovantes e Validação Admin
+export function getRaffleTickets(raffleId) {
+  return request(`/api/raffles/${encodeURIComponent(raffleId)}/tickets`);
+}
+
+export function createRaffleOrder(raffleId, payload) {
+  return request(`/api/raffles/${encodeURIComponent(raffleId)}/orders`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function getOrderStatus(orderId) {
+  return request(`/api/orders/${encodeURIComponent(orderId)}/status`);
+}
+
+export function validateAdminReceipt(hash) {
+  return request(`/api/admin/receipts/validate/${encodeURIComponent(hash)}`);
+}

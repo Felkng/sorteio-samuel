@@ -6,20 +6,23 @@ import { ThemeProvider } from '@mui/material';
 import { describe, expect, it, vi } from 'vitest';
 import theme from '../../theme/theme';
 import { AuthProvider } from '../../contexts/AuthContext';
+import { NotificationProvider } from '../../contexts/NotificationContext';
 import RaffleDetailPage from './RaffleDetailPage';
 import * as api from '../../services/api';
 
 function renderRoute(path, initialUser = null) {
   return render(
     <ThemeProvider theme={theme}>
-      <AuthProvider initialUser={initialUser}>
-        <MemoryRouter initialEntries={[path]}>
-          <Routes>
-            <Route path="/sorteios/:id" element={<RaffleDetailPage />} />
-            <Route path="/login" element={<div>Tela de Login</div>} />
-          </Routes>
-        </MemoryRouter>
-      </AuthProvider>
+      <NotificationProvider>
+        <AuthProvider initialUser={initialUser}>
+          <MemoryRouter initialEntries={[path]}>
+            <Routes>
+              <Route path="/sorteios/:id" element={<RaffleDetailPage />} />
+              <Route path="/login" element={<div>Tela de Login</div>} />
+            </Routes>
+          </MemoryRouter>
+        </AuthProvider>
+      </NotificationProvider>
     </ThemeProvider>
   );
 }
@@ -32,6 +35,9 @@ describe('RaffleDetailPage (/sorteios/:id)', () => {
         title: 'Edição Piloto',
         description: 'Encerrado',
         ticket_price: 1.0,
+        range_mode: 'fixed',
+        range_start: 1,
+        range_end: 100,
         status: 'drawn',
         winner_number: 42,
         draw_notes: 'Auditoria ok',
@@ -48,7 +54,7 @@ describe('RaffleDetailPage (/sorteios/:id)', () => {
     expect(screen.queryByText('#1')).not.toBeInTheDocument();
   });
 
-  it('redireciona visitante não logado para /login ao clicar em um número disponível', async () => {
+  it('permite selecionar múltiplos números e redireciona visitante não logado ao gerar PIX', async () => {
     const user = userEvent.setup();
     vi.spyOn(api, 'getRaffleById').mockResolvedValueOnce({
       raffle: {
@@ -56,11 +62,14 @@ describe('RaffleDetailPage (/sorteios/:id)', () => {
         title: '1º Sorteio Solidário',
         description: 'Participe',
         ticket_price: 1.0,
+        range_mode: 'fixed',
+        range_start: 1,
+        range_end: 10,
         status: 'active',
       },
     });
-    vi.spyOn(api, 'getNumbers').mockResolvedValueOnce({
-      tickets: [{ number: 7, status: 'paid' }],
+    vi.spyOn(api, 'getRaffleTickets').mockResolvedValueOnce({
+      tickets: [{ id: 't7', number: 7, status: 'paid' }],
     });
 
     renderRoute('/sorteios/raffle-samuel-01', null);
@@ -70,12 +79,17 @@ describe('RaffleDetailPage (/sorteios/:id)', () => {
     });
 
     await user.click(screen.getByText('#1'));
+    await user.click(screen.getByText('#2'));
+
+    expect(screen.getByText(/2 números selecionados/i)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Gerar PIX Unificado/i }));
+
     await waitFor(() => {
       expect(screen.getByText('Tela de Login')).toBeInTheDocument();
     });
   });
 
-  it('abre confirmação de 1 clique sem pedir e-mail/WhatsApp quando o usuário já está logado', async () => {
+  it('gera PIX unificado para múltiplos números quando usuário está logado', async () => {
     const user = userEvent.setup();
     vi.spyOn(api, 'getRaffleById').mockResolvedValueOnce({
       raffle: {
@@ -83,11 +97,27 @@ describe('RaffleDetailPage (/sorteios/:id)', () => {
         title: '1º Sorteio Solidário',
         description: 'Participe',
         ticket_price: 1.0,
+        range_mode: 'fixed',
+        range_start: 1,
+        range_end: 10,
         status: 'active',
       },
     });
-    vi.spyOn(api, 'getNumbers').mockResolvedValueOnce({
-      tickets: [{ number: 7, status: 'paid' }],
+    vi.spyOn(api, 'getRaffleTickets').mockResolvedValue({
+      tickets: [{ id: 't7', number: 7, status: 'paid' }],
+    });
+    const orderSpy = vi.spyOn(api, 'createRaffleOrder').mockResolvedValueOnce({
+      order: {
+        id: 'ord-1',
+        total_amount: 2.0,
+        quantity: 2,
+        qr_code: '000201PIXUNIFICADO',
+        qr_code_base64: 'iVBORw0KGgo=',
+      },
+      tickets: [
+        { id: 't1', number: 1, status: 'pending' },
+        { id: 't3', number: 3, status: 'pending' },
+      ],
     });
 
     renderRoute('/sorteios/raffle-samuel-01', { id: 'u1', name: 'Maria Silva', email: 'maria@teste.com' });
@@ -98,8 +128,34 @@ describe('RaffleDetailPage (/sorteios/:id)', () => {
     });
 
     await user.click(screen.getByText('#1'));
-    expect(screen.getByText(/Confirmar Bilhete #1/i)).toBeInTheDocument();
-    expect(screen.queryByLabelText(/Seu E-mail/i)).not.toBeInTheDocument();
-    expect(screen.queryByLabelText(/WhatsApp/i)).not.toBeInTheDocument();
+    await user.click(screen.getByText('#3'));
+    await user.click(screen.getByRole('button', { name: /Gerar PIX Unificado/i }));
+
+    await waitFor(() => {
+      expect(orderSpy).toHaveBeenCalledWith('raffle-samuel-01', { numbers: [1, 3] });
+      expect(screen.getByText(/PIX Unificado — 2 Cotas/i)).toBeInTheDocument();
+    });
+  });
+
+  it('exibe seletor de quantidade de cotas no modo faixa ilimitada', async () => {
+    vi.spyOn(api, 'getRaffleById').mockResolvedValueOnce({
+      raffle: {
+        id: 'raffle-samuel-02',
+        title: '2º Sorteio Ilimitado',
+        description: 'Cotas ilimitadas',
+        ticket_price: 1.0,
+        range_mode: 'unlimited',
+        range_start: 1,
+        status: 'active',
+      },
+    });
+    vi.spyOn(api, 'getRaffleTickets').mockResolvedValueOnce({ tickets: [] });
+
+    renderRoute('/sorteios/raffle-samuel-02', { id: 'u1', name: 'Maria', email: 'maria@teste.com' });
+
+    await waitFor(() => {
+      expect(screen.getByText(/Escolha quantas cotas deseja comprar/i)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Gerar PIX Unificado/i })).toBeInTheDocument();
+    });
   });
 });

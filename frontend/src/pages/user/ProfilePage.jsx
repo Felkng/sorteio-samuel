@@ -5,6 +5,10 @@ import {
   Button,
   CircularProgress,
   Container,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
   Paper,
   Stack,
   Tab,
@@ -12,12 +16,14 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
+import QrCode2Icon from '@mui/icons-material/QrCode2';
 import { Navigate } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
 import { useNotification } from '../../contexts/NotificationContext';
 import { getMe, updatePassword, updateProfile } from '../../services/api';
 import StatusBadge from '../../components/common/StatusBadge';
 import PasswordField from '../../components/common/PasswordField';
+import ReceiptCard from '../../components/common/ReceiptCard';
 import { formatCPF, formatWhatsApp, isValidEmail, isValidWhatsApp } from '../../utils/masks';
 
 export default function ProfilePage() {
@@ -25,6 +31,8 @@ export default function ProfilePage() {
   const { notifySuccess, notifyError } = useNotification();
   const [tab, setTab] = useState(0);
   const [tickets, setTickets] = useState([]);
+  const [receipts, setReceipts] = useState([]);
+  const [selectedReceipt, setSelectedReceipt] = useState(null);
   const [loading, setLoading] = useState(true);
 
   // Form Meus Dados
@@ -52,6 +60,7 @@ export default function ProfilePage() {
           setWhatsapp(formatWhatsApp(data.user.whatsapp || ''));
         }
         setTickets(data.tickets || []);
+        setReceipts(data.receipts || []);
       })
       .catch(() => {})
       .finally(() => {
@@ -128,7 +137,7 @@ export default function ProfilePage() {
         <Tabs value={tab} onChange={(_, v) => setTab(v)} sx={{ borderBottom: '1px solid', borderColor: 'divider', px: 2 }}>
           <Tab label="Meus Dados" />
           <Tab label="Alterar Senha" />
-          <Tab label={`Minhas Participações (${tickets.length})`} />
+          <Tab label={`Minhas Participações (${receipts.length + tickets.length})`} />
         </Tabs>
 
         <Box sx={{ p: { xs: 3, md: 4 } }}>
@@ -172,12 +181,50 @@ export default function ProfilePage() {
                 <Box display="flex" justifyContent="center" py={4}>
                   <CircularProgress color="primary" />
                 </Box>
-              ) : tickets.length === 0 ? (
+              ) : receipts.length === 0 && tickets.length === 0 ? (
                 <Alert severity="info">
                   Você ainda não possui rifas reservadas ou pagas. Participe em /sorteios!
                 </Alert>
               ) : (
                 <Stack spacing={1.5}>
+                  {receipts.map((rc) => (
+                    <Paper
+                      key={rc.id}
+                      variant="outlined"
+                      sx={{
+                        p: 2,
+                        borderRadius: 2.5,
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        flexWrap: 'wrap',
+                        gap: 1.5,
+                      }}
+                    >
+                      <Box>
+                        <Typography variant="subtitle1" fontWeight={700}>
+                          Bilhete #{rc.number}
+                          {rc.raffle_title ? ` · ${rc.raffle_title}` : ''}
+                        </Typography>
+                        <Typography variant="caption" color="text.secondary" sx={{ fontFamily: 'monospace' }}>
+                          SHA: {rc.auth_hash?.slice(0, 16)}...
+                        </Typography>
+                      </Box>
+                      <Stack direction="row" spacing={1} alignItems="center">
+                        <StatusBadge status="paid" />
+                        <Button
+                          size="small"
+                          variant="outlined"
+                          startIcon={<QrCode2Icon fontSize="small" />}
+                          onClick={() => setSelectedReceipt(rc)}
+                          sx={{ borderRadius: 9999 }}
+                        >
+                          Ver Comprovante
+                        </Button>
+                      </Stack>
+                    </Paper>
+                  ))}
+
                   {tickets.map((tk) => (
                     <Paper
                       key={tk.id}
@@ -201,6 +248,25 @@ export default function ProfilePage() {
           )}
         </Box>
       </Paper>
+
+      <Dialog
+        open={Boolean(selectedReceipt)}
+        onClose={() => setSelectedReceipt(null)}
+        maxWidth="sm"
+        fullWidth
+      >
+        <DialogTitle sx={{ fontWeight: 700 }}>
+          Comprovante do Bilhete #{selectedReceipt?.number}
+        </DialogTitle>
+        <DialogContent>
+          <ReceiptCard receipt={selectedReceipt} />
+        </DialogContent>
+        <DialogActions sx={{ p: 2 }}>
+          <Button onClick={() => setSelectedReceipt(null)} variant="contained" sx={{ borderRadius: 9999 }}>
+            Fechar
+          </Button>
+        </DialogActions>
+      </Dialog>
     </Container>
   );
 }

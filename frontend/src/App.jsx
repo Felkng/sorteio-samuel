@@ -7,6 +7,7 @@ import RaffleDetailPage from './pages/public/RaffleDetailPage';
 import LoginPage from './pages/auth/LoginPage';
 import RegisterPage from './pages/auth/RegisterPage';
 import ProfilePage from './pages/user/ProfilePage';
+import AdminReceiptValidatorPage from './pages/admin/AdminReceiptValidatorPage';
 
 export default function App() {
   return (
@@ -18,6 +19,7 @@ export default function App() {
         <Route path="/login" element={<LoginPage />} />
         <Route path="/cadastro" element={<RegisterPage />} />
         <Route path="/perfil" element={<ProfilePage />} />
+        <Route path="/admin/validar" element={<AdminReceiptValidatorPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </PublicLayout>

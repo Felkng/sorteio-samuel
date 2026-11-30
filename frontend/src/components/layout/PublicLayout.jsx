@@ -14,6 +14,7 @@ import ArrowForwardIcon from '@mui/icons-material/ArrowForward';
 import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined';
 import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined';
 import PersonOutlineIcon from '@mui/icons-material/PersonOutline';
+import QrCodeScannerIcon from '@mui/icons-material/QrCodeScanner';
 import { Link as RouterLink, useLocation } from 'react-router-dom';
 import { useThemeMode } from '../../contexts/ThemeModeContext';
 import { useAuth } from '../../contexts/AuthContext';
@@ -93,6 +94,23 @@ export default function PublicLayout({ children }) {
               >
                 História
               </Button>
+
+              {isAuthenticated && user?.role === 'admin' && (
+                <Button
+                  component={RouterLink}
+                  to="/admin/validar"
+                  color="inherit"
+                  startIcon={<QrCodeScannerIcon fontSize="small" />}
+                  sx={{
+                    color: location.pathname === '/admin/validar' ? 'primary.main' : 'text.secondary',
+                    fontWeight: location.pathname === '/admin/validar' ? 600 : 500,
+                    px: 1.25,
+                    '&:hover': { backgroundColor: 'action.hover', color: 'text.primary' },
+                  }}
+                >
+                  Validar
+                </Button>
+              )}
 
               {isAuthenticated ? (
                 <Button
