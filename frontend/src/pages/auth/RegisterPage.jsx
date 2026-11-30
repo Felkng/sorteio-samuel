@@ -13,6 +13,7 @@ import {
 } from '@mui/material';
 import { Link as RouterLink, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
+import PasswordField from '../../components/common/PasswordField';
 import {
   formatCPF,
   formatWhatsApp,
@@ -32,6 +33,7 @@ export default function RegisterPage() {
   const [whatsapp, setWhatsapp] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [fieldErrors, setFieldErrors] = useState({});
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
@@ -51,6 +53,9 @@ export default function RegisterPage() {
       errs.email = 'Informe um e-mail válido contendo @ (ex: seu@email.com).';
     }
     if (password.length < 6) errs.password = 'A senha deve ter no mínimo 6 caracteres.';
+    if (confirmPassword !== password) {
+      errs.confirmPassword = 'As senhas não conferem.';
+    }
     return errs;
   };
 
@@ -161,18 +166,32 @@ export default function RegisterPage() {
               error={Boolean(fieldErrors.email)}
               helperText={fieldErrors.email}
             />
-            <TextField
+            <PasswordField
               label="Senha"
-              type="password"
               required
               fullWidth
               value={password}
               onChange={(e) => {
                 setPassword(e.target.value);
                 clearFieldError('password');
+                clearFieldError('confirmPassword');
               }}
               error={Boolean(fieldErrors.password)}
               helperText={fieldErrors.password || 'Mínimo de 6 caracteres'}
+              autoComplete="new-password"
+            />
+            <PasswordField
+              label="Confirmar senha"
+              required
+              fullWidth
+              value={confirmPassword}
+              onChange={(e) => {
+                setConfirmPassword(e.target.value);
+                clearFieldError('confirmPassword');
+              }}
+              error={Boolean(fieldErrors.confirmPassword)}
+              helperText={fieldErrors.confirmPassword}
+              autoComplete="new-password"
             />
             <Button
               type="submit"

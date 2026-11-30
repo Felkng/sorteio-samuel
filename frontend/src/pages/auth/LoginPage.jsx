@@ -13,6 +13,7 @@ import {
 } from '@mui/material';
 import { Link as RouterLink, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
+import PasswordField from '../../components/common/PasswordField';
 import {
   formatLoginIdentifier,
   isCompleteCPF,
@@ -108,9 +109,8 @@ export default function LoginPage() {
               placeholder="seu@email.com ou 000.000.000-00"
               autoComplete="username"
             />
-            <TextField
+            <PasswordField
               label="Senha"
-              type="password"
               required
               fullWidth
               value={password}

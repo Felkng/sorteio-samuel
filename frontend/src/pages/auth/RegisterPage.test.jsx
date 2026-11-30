@@ -9,7 +9,7 @@ import RegisterPage from './RegisterPage';
 import * as api from '../../services/api';
 
 describe('RegisterPage (/cadastro)', () => {
-  it('formata CPF e WhatsApp com DDD entre parênteses, cadastra usuário e redireciona para /sorteios', async () => {
+  it('formata CPF e WhatsApp com DDD entre parênteses, valida confirmação de senha e redireciona para /sorteios', async () => {
     const user = userEvent.setup();
     const registerSpy = vi.spyOn(api, 'registerUser').mockResolvedValueOnce({
       token: 'jwt-456',
@@ -38,7 +38,8 @@ describe('RegisterPage (/cadastro)', () => {
     expect(whatsInput).toHaveValue('(11) 98888-7777');
 
     await user.type(screen.getByLabelText(/E-mail/i), 'ana@teste.com');
-    await user.type(screen.getByLabelText(/Senha/i), 'minhaSenha123');
+    await user.type(screen.getByLabelText(/^Senha/i), 'minhaSenha123');
+    await user.type(screen.getByLabelText(/Confirmar senha/i), 'minhaSenha123');
     await user.click(screen.getByRole('button', { name: /Cadastrar e Entrar/i }));
 
     await waitFor(() => {
@@ -47,7 +48,7 @@ describe('RegisterPage (/cadastro)', () => {
     });
   });
 
-  it('bloqueia cadastro quando o e-mail não contém @', async () => {
+  it('bloqueia cadastro quando o e-mail não contém @ ou as senhas não conferem', async () => {
     const user = userEvent.setup();
     render(
       <ThemeModeProvider initialMode="light">
@@ -63,9 +64,11 @@ describe('RegisterPage (/cadastro)', () => {
     await user.type(screen.getByLabelText(/CPF/i), '52998224725');
     await user.type(screen.getByLabelText(/WhatsApp com DDD/i), '11988887777');
     await user.type(screen.getByLabelText(/E-mail/i), 'anateste.com');
-    await user.type(screen.getByLabelText(/Senha/i), 'minhaSenha123');
+    await user.type(screen.getByLabelText(/^Senha/i), 'minhaSenha123');
+    await user.type(screen.getByLabelText(/Confirmar senha/i), 'outraSenha999');
     await user.click(screen.getByRole('button', { name: /Cadastrar e Entrar/i }));
 
     expect(screen.getByText(/e-mail válido contendo @/i)).toBeInTheDocument();
+    expect(screen.getByText(/As senhas não conferem/i)).toBeInTheDocument();
   });
 });

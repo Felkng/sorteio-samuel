@@ -33,7 +33,7 @@ describe('LoginPage (/login)', () => {
     await user.type(idInput, '52998224725');
     expect(idInput).toHaveValue('529.982.247-25');
 
-    await user.type(screen.getByLabelText(/Senha/i), 'secret123');
+    await user.type(screen.getByLabelText(/^Senha/i), 'secret123');
     await user.click(screen.getByRole('button', { name: /^Entrar$/i }));
 
     await waitFor(() => {
@@ -54,7 +54,7 @@ describe('LoginPage (/login)', () => {
     );
 
     await user.type(screen.getByLabelText(/E-mail ou CPF/i), 'usuariosemarroba.com');
-    await user.type(screen.getByLabelText(/Senha/i), 'secret123');
+    await user.type(screen.getByLabelText(/^Senha/i), 'secret123');
     await user.click(screen.getByRole('button', { name: /^Entrar$/i }));
 
     expect(screen.getByText(/e-mail válido contendo @/i)).toBeInTheDocument();

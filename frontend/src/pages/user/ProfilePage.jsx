@@ -16,6 +16,7 @@ import { Navigate } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
 import { getMe, updatePassword, updateProfile } from '../../services/api';
 import StatusBadge from '../../components/common/StatusBadge';
+import PasswordField from '../../components/common/PasswordField';
 import { formatCPF, formatWhatsApp, isValidEmail, isValidWhatsApp } from '../../utils/masks';
 
 export default function ProfilePage() {
@@ -165,9 +166,9 @@ export default function ProfilePage() {
               {passMsg && <Alert severity="success" sx={{ mb: 2 }}>{passMsg}</Alert>}
               {passErr && <Alert severity="error" sx={{ mb: 2 }}>{passErr}</Alert>}
               <Stack spacing={2.5}>
-                <TextField label="Senha atual" type="password" required fullWidth value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} />
-                <TextField label="Nova senha" type="password" required fullWidth value={newPassword} onChange={(e) => setNewPassword(e.target.value)} helperText="Mínimo de 6 caracteres" />
-                <TextField label="Confirmar nova senha" type="password" required fullWidth value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} />
+                <PasswordField label="Senha atual" required fullWidth value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} />
+                <PasswordField label="Nova senha" required fullWidth value={newPassword} onChange={(e) => setNewPassword(e.target.value)} helperText="Mínimo de 6 caracteres" />
+                <PasswordField label="Confirmar nova senha" required fullWidth value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} />
                 <Button type="submit" variant="contained" color="primary" disabled={savingPass} sx={{ borderRadius: 9999, alignSelf: 'flex-start', px: 4 }}>
                   {savingPass ? <CircularProgress size={20} color="inherit" /> : 'Alterar Senha'}
                 </Button>
