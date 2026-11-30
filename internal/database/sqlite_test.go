@@ -7,6 +7,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"sorteio_samuel/internal/raffle"
 )
 
 func setupTestDB(t *testing.T) *SQLiteRepository {
@@ -209,5 +211,51 @@ func TestLandingBlocksAndRafflesCatalog(t *testing.T) {
 	}
 	if rf.Status != "active" {
 		t.Fatalf("esperava status active para raffle-samuel-01, obteve %s", rf.Status)
+	}
+}
+
+func TestUsersCRUDAndUniqueness(t *testing.T) {
+	repo := setupTestDB(t)
+	ctx := context.Background()
+
+	u, err := repo.CreateUser(ctx, raffle.User{
+		Name:         "Maria Silva",
+		CPF:          "529.982.247-25",
+		Email:        "Maria@Exemplo.com",
+		WhatsApp:     "11999998888",
+		PasswordHash: "hashed",
+	})
+	if err != nil {
+		t.Fatalf("erro ao criar usuário: %v", err)
+	}
+	if u.CPF != "52998224725" || u.Email != "maria@exemplo.com" {
+		t.Fatalf("esperava CPF sanitizado e e-mail normalizado, obteve: %+v", u)
+	}
+
+	// Duplicidade de CPF deve falhar
+	if _, err := repo.CreateUser(ctx, raffle.User{
+		Name:         "Outro",
+		CPF:          "52998224725",
+		Email:        "outro@exemplo.com",
+		WhatsApp:     "11999997777",
+		PasswordHash: "hashed",
+	}); err == nil {
+		t.Fatalf("esperava erro de unicidade para CPF duplicado")
+	}
+
+	// Busca por e-mail ou CPF formatado
+	byEmail, err := repo.GetUserByEmailOrCPF(ctx, "MARIA@EXEMPLO.COM")
+	if err != nil || byEmail == nil || byEmail.ID != u.ID {
+		t.Fatalf("falha ao buscar por e-mail: %+v err=%v", byEmail, err)
+	}
+	byCPF, err := repo.GetUserByEmailOrCPF(ctx, "529.982.247-25")
+	if err != nil || byCPF == nil || byCPF.ID != u.ID {
+		t.Fatalf("falha ao buscar por CPF: %+v err=%v", byCPF, err)
+	}
+
+	// Atualização de perfil
+	updated, err := repo.UpdateUserProfile(ctx, u.ID, "Maria Souza", "maria.souza@exemplo.com", "11988887777")
+	if err != nil || updated.Name != "Maria Souza" || updated.Email != "maria.souza@exemplo.com" {
+		t.Fatalf("falha ao atualizar perfil: %+v err=%v", updated, err)
 	}
 }

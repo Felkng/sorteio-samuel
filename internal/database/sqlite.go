@@ -7,9 +7,11 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
+	"sorteio_samuel/internal/auth"
 	"sorteio_samuel/internal/raffle"
 
 	"github.com/google/uuid"
@@ -532,4 +534,186 @@ func (r *SQLiteRepository) ExpireOldReservations(ctx context.Context) (int64, er
 	}
 
 	return rowsAffected, nil
+}
+
+// ============================================================================
+// Fase 2 — Usuários, Autenticação e Perfil
+// ============================================================================
+
+func (r *SQLiteRepository) CreateUser(ctx context.Context, user raffle.User) (*raffle.User, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	now := time.Now().UTC()
+	if user.ID == "" {
+		user.ID = uuid.NewString()
+	}
+	user.Email = strings.ToLower(strings.TrimSpace(user.Email))
+	user.CPF = auth.SanitizeCPF(user.CPF)
+	user.Name = strings.TrimSpace(user.Name)
+	user.WhatsApp = strings.TrimSpace(user.WhatsApp)
+	if user.Role == "" {
+		user.Role = raffle.UserRoleUser
+	}
+	user.CreatedAt = now
+	user.UpdatedAt = now
+
+	query := `
+	INSERT INTO users (id, name, cpf, email, whatsapp, password_hash, role, created_at, updated_at)
+	VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+
+	_, err := r.db.ExecContext(ctx, query,
+		user.ID, user.Name, user.CPF, user.Email, user.WhatsApp,
+		user.PasswordHash, string(user.Role), user.CreatedAt, user.UpdatedAt,
+	)
+	if err != nil {
+		errMsg := strings.ToLower(err.Error())
+		if strings.Contains(errMsg, "unique") {
+			if strings.Contains(errMsg, "cpf") {
+				return nil, fmt.Errorf("já existe uma conta cadastrada com este CPF")
+			}
+			if strings.Contains(errMsg, "email") {
+				return nil, fmt.Errorf("já existe uma conta cadastrada com este e-mail")
+			}
+			return nil, fmt.Errorf("CPF ou e-mail já cadastrado")
+		}
+		return nil, fmt.Errorf("failed to create user: %w", err)
+	}
+
+	return &user, nil
+}
+
+func scanUser(scanner interface{ Scan(dest ...any) error }) (*raffle.User, error) {
+	var u raffle.User
+	var role string
+	err := scanner.Scan(&u.ID, &u.Name, &u.CPF, &u.Email, &u.WhatsApp, &u.PasswordHash, &role, &u.CreatedAt, &u.UpdatedAt)
+	if err != nil {
+		return nil, err
+	}
+	u.Role = raffle.UserRole(role)
+	return &u, nil
+}
+
+func (r *SQLiteRepository) GetUserByID(ctx context.Context, id string) (*raffle.User, error) {
+	query := `
+	SELECT id, name, cpf, email, whatsapp, password_hash, role, created_at, updated_at
+	FROM users WHERE id = ?`
+	u, err := scanUser(r.db.QueryRowContext(ctx, query, id))
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("failed to get user by id: %w", err)
+	}
+	return u, nil
+}
+
+func (r *SQLiteRepository) GetUserByEmailOrCPF(ctx context.Context, identifier string) (*raffle.User, error) {
+	trimmed := strings.TrimSpace(identifier)
+	emailNorm := strings.ToLower(trimmed)
+	cpfDigits := auth.SanitizeCPF(trimmed)
+
+	query := `
+	SELECT id, name, cpf, email, whatsapp, password_hash, role, created_at, updated_at
+	FROM users WHERE email = ? OR (cpf != '' AND cpf = ?) LIMIT 1`
+
+	u, err := scanUser(r.db.QueryRowContext(ctx, query, emailNorm, cpfDigits))
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("failed to get user by email or cpf: %w", err)
+	}
+	return u, nil
+}
+
+func (r *SQLiteRepository) UpdateUserProfile(ctx context.Context, id, name, email, whatsapp string) (*raffle.User, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	now := time.Now().UTC()
+	emailNorm := strings.ToLower(strings.TrimSpace(email))
+	nameTrim := strings.TrimSpace(name)
+	whatsTrim := strings.TrimSpace(whatsapp)
+
+	query := `
+	UPDATE users
+	SET name = ?, email = ?, whatsapp = ?, updated_at = ?
+	WHERE id = ?`
+
+	_, err := r.db.ExecContext(ctx, query, nameTrim, emailNorm, whatsTrim, now, id)
+	if err != nil {
+		if strings.Contains(strings.ToLower(err.Error()), "unique") {
+			return nil, fmt.Errorf("este e-mail já está em uso por outra conta")
+		}
+		return nil, fmt.Errorf("failed to update user profile: %w", err)
+	}
+
+	return r.GetUserByID(ctx, id)
+}
+
+func (r *SQLiteRepository) UpdateUserPassword(ctx context.Context, id, passwordHash string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	_, err := r.db.ExecContext(ctx, `UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?`, passwordHash, time.Now().UTC(), id)
+	return err
+}
+
+func (r *SQLiteRepository) ListReservationsByEmail(ctx context.Context, email string) ([]raffle.Reservation, error) {
+	emailNorm := strings.ToLower(strings.TrimSpace(email))
+	query := `
+	SELECT id, number, buyer_email, buyer_whatsapp, amount, transaction_id, external_reference,
+	       qr_code, qr_code_base64, ticket_url, status, created_at, expires_at, paid_at
+	FROM ticket_reservations
+	WHERE LOWER(buyer_email) = ?
+	ORDER BY created_at DESC`
+
+	rows, err := r.db.QueryContext(ctx, query, emailNorm)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list reservations by email: %w", err)
+	}
+	defer rows.Close()
+
+	now := time.Now().UTC()
+	result := make([]raffle.Reservation, 0)
+	for rows.Next() {
+		var res raffle.Reservation
+		var txID, qrCode, qrB64, ticketURL sql.NullString
+		var paidAt sql.NullTime
+		if err := rows.Scan(
+			&res.ID, &res.Number, &res.BuyerEmail, &res.BuyerWhatsApp, &res.Amount,
+			&txID, &res.ExternalReference, &qrCode, &qrB64, &ticketURL,
+			&res.Status, &res.CreatedAt, &res.ExpiresAt, &paidAt,
+		); err != nil {
+			return nil, fmt.Errorf("failed to scan user reservation: %w", err)
+		}
+		if txID.Valid {
+			res.TransactionID = txID.String
+		}
+		if qrCode.Valid {
+			res.QRCode = qrCode.String
+		}
+		if qrB64.Valid {
+			res.QRCodeBase64 = qrB64.String
+		}
+		if ticketURL.Valid {
+			res.TicketURL = ticketURL.String
+		}
+		if paidAt.Valid {
+			t := paidAt.Time
+			res.PaidAt = &t
+		}
+		if res.Status == raffle.StatusPending && now.After(res.ExpiresAt) {
+			res.Status = raffle.StatusExpired
+		}
+		result = append(result, res)
+	}
+	return result, nil
+}
+
+func (r *SQLiteRepository) CountAdmins(ctx context.Context) (int, error) {
+	var count int
+	err := r.db.QueryRowContext(ctx, `SELECT COUNT(1) FROM users WHERE role = 'admin'`).Scan(&count)
+	return count, err
 }

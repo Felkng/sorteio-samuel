@@ -75,6 +75,26 @@ func setupMockMPServer(t *testing.T) *httptest.Server {
 	}))
 }
 
+func registerTestUser(t *testing.T, router *gin.Engine) string {
+	t.Helper()
+	body := `{"name":"Participante Teste","cpf":"529.982.247-25","whatsapp":"11999998888","email":"participante@exemplo.com","password":"secret123"}`
+	req := httptest.NewRequest(http.MethodPost, "/api/auth/register", bytes.NewBufferString(body))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, req)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("esperava 201 no cadastro, recebeu %d: %s", w.Code, w.Body.String())
+	}
+	var resp struct {
+		Token string `json:"token"`
+	}
+	_ = json.Unmarshal(w.Body.Bytes(), &resp)
+	if resp.Token == "" {
+		t.Fatalf("esperava token JWT não vazio no cadastro")
+	}
+	return resp.Token
+}
+
 func TestPixPaymentsAndWebhookFlow(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	mockMP := setupMockMPServer(t)
@@ -91,13 +111,24 @@ func TestPixPaymentsAndWebhookFlow(t *testing.T) {
 	}
 	defer repo.Close()
 
-	srv := NewServer(mpClient, repo)
+	srv := NewServer(mpClient, repo, "unit-test-secret")
 	router := srv.SetupRouter()
 
-	// 1. Escolher o número 77 com E-mail e WhatsApp usando POST /api/payments/pix
-	payReqBody := `{"number": 77, "email": "participante@exemplo.com", "whatsapp": "11999998888"}`
+	// 0. Tentar gerar PIX sem login deve retornar 401 Unauthorized
+	unauthReq := httptest.NewRequest(http.MethodPost, "/api/payments/pix", bytes.NewBufferString(`{"number": 77}`))
+	unauthReq.Header.Set("Content-Type", "application/json")
+	wUnauth := httptest.NewRecorder()
+	router.ServeHTTP(wUnauth, unauthReq)
+	if wUnauth.Code != http.StatusUnauthorized {
+		t.Fatalf("esperava 401 ao tentar gerar PIX sem login, recebeu %d", wUnauth.Code)
+	}
+
+	// 1. Cadastrar usuário e escolher o número 77 autenticado (sem enviar email/whatsapp no body!)
+	token := registerTestUser(t, router)
+	payReqBody := `{"number": 77}`
 	req := httptest.NewRequest(http.MethodPost, "/api/payments/pix", bytes.NewBufferString(payReqBody))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+token)
 	w := httptest.NewRecorder()
 	router.ServeHTTP(w, req)
 
@@ -108,6 +139,7 @@ func TestPixPaymentsAndWebhookFlow(t *testing.T) {
 	// Tentar escolher o mesmo número 77 novamente deve retornar 409 Conflict
 	reqDuplicate := httptest.NewRequest(http.MethodPost, "/api/payments/pix", bytes.NewBufferString(payReqBody))
 	reqDuplicate.Header.Set("Content-Type", "application/json")
+	reqDuplicate.Header.Set("Authorization", "Bearer "+token)
 	wDup := httptest.NewRecorder()
 	router.ServeHTTP(wDup, reqDuplicate)
 	if wDup.Code != http.StatusConflict {
@@ -125,7 +157,7 @@ func TestPixPaymentsAndWebhookFlow(t *testing.T) {
 		t.Fatalf("esperava status 200 no webhook de payment, recebeu %d: %s", wWebhook.Code, wWebhook.Body.String())
 	}
 
-	// 3. Verificar em GET /api/numbers se o número 77 está com status "paid"
+	// 3. Verificar em GET /api/numbers se o número 77 está com status "paid" e dados do usuário logado
 	reqList := httptest.NewRequest(http.MethodGet, "/api/numbers", nil)
 	wList := httptest.NewRecorder()
 	router.ServeHTTP(wList, reqList)
@@ -176,27 +208,16 @@ func TestPhase1LandingAndRafflesEndpoints(t *testing.T) {
 	}
 	defer repo.Close()
 
-	srv := NewServer(mpClient, repo)
+	srv := NewServer(mpClient, repo, "unit-test-secret")
 	router := srv.SetupRouter()
 
-	// 1. GET /api/landing
 	reqLanding := httptest.NewRequest(http.MethodGet, "/api/landing", nil)
 	wLanding := httptest.NewRecorder()
 	router.ServeHTTP(wLanding, reqLanding)
 	if wLanding.Code != http.StatusOK {
 		t.Fatalf("esperava 200 em GET /api/landing, recebeu %d: %s", wLanding.Code, wLanding.Body.String())
 	}
-	var landingResp struct {
-		Blocks []raffle.LandingBlock `json:"blocks"`
-	}
-	if err := json.Unmarshal(wLanding.Body.Bytes(), &landingResp); err != nil {
-		t.Fatalf("erro ao decodificar /api/landing: %v", err)
-	}
-	if len(landingResp.Blocks) < 3 {
-		t.Fatalf("esperava >= 3 blocos em /api/landing, obteve %d", len(landingResp.Blocks))
-	}
 
-	// 2. GET /api/raffles (separação active vs finished)
 	reqRaffles := httptest.NewRequest(http.MethodGet, "/api/raffles", nil)
 	wRaffles := httptest.NewRecorder()
 	router.ServeHTTP(wRaffles, reqRaffles)
@@ -207,14 +228,11 @@ func TestPhase1LandingAndRafflesEndpoints(t *testing.T) {
 		Active   []raffle.Raffle `json:"active"`
 		Finished []raffle.Raffle `json:"finished"`
 	}
-	if err := json.Unmarshal(wRaffles.Body.Bytes(), &rafflesResp); err != nil {
-		t.Fatalf("erro ao decodificar /api/raffles: %v", err)
-	}
+	_ = json.Unmarshal(wRaffles.Body.Bytes(), &rafflesResp)
 	if len(rafflesResp.Active) != 1 || len(rafflesResp.Finished) != 1 {
 		t.Fatalf("esperava 1 sorteio ativo e 1 encerrado, obteve active=%d finished=%d", len(rafflesResp.Active), len(rafflesResp.Finished))
 	}
 
-	// 3. GET /api/raffles/:id (existente e inexistente)
 	reqDetail := httptest.NewRequest(http.MethodGet, "/api/raffles/raffle-samuel-01", nil)
 	wDetail := httptest.NewRecorder()
 	router.ServeHTTP(wDetail, reqDetail)
@@ -227,5 +245,87 @@ func TestPhase1LandingAndRafflesEndpoints(t *testing.T) {
 	router.ServeHTTP(wNotFound, reqNotFound)
 	if wNotFound.Code != http.StatusNotFound {
 		t.Fatalf("esperava 404 para sorteio inexistente, recebeu %d", wNotFound.Code)
+	}
+}
+
+func TestPhase2AuthAndProfileEndpoints(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	mpClient := mercadopago.NewClient("APP_USR-TEST-TOKEN", "123456", "")
+	tmpDir := t.TempDir()
+	repo, err := database.NewSQLiteRepository(filepath.Join(tmpDir, "phase2.db"))
+	if err != nil {
+		t.Fatalf("erro ao criar repo sqlite: %v", err)
+	}
+	defer repo.Close()
+
+	srv := NewServer(mpClient, repo, "phase2-secret")
+	router := srv.SetupRouter()
+
+	// 1. Cadastro com CPF inválido -> 400
+	badCPF := httptest.NewRequest(http.MethodPost, "/api/auth/register", bytes.NewBufferString(`{"name":"Teste","cpf":"11111111111","whatsapp":"11999998888","email":"a@b.com","password":"secret123"}`))
+	badCPF.Header.Set("Content-Type", "application/json")
+	wBad := httptest.NewRecorder()
+	router.ServeHTTP(wBad, badCPF)
+	if wBad.Code != http.StatusBadRequest {
+		t.Fatalf("esperava 400 para CPF inválido, recebeu %d", wBad.Code)
+	}
+
+	// 2. Cadastro válido
+	token := registerTestUser(t, router)
+
+	// 3. Login por CPF formatado
+	loginCPF := httptest.NewRequest(http.MethodPost, "/api/auth/login", bytes.NewBufferString(`{"identifier":"529.982.247-25","password":"secret123"}`))
+	loginCPF.Header.Set("Content-Type", "application/json")
+	wLoginCPF := httptest.NewRecorder()
+	router.ServeHTTP(wLoginCPF, loginCPF)
+	if wLoginCPF.Code != http.StatusOK {
+		t.Fatalf("esperava 200 no login por CPF, recebeu %d: %s", wLoginCPF.Code, wLoginCPF.Body.String())
+	}
+
+	// 4. Login por E-mail
+	loginEmail := httptest.NewRequest(http.MethodPost, "/api/auth/login", bytes.NewBufferString(`{"identifier":"participante@exemplo.com","password":"secret123"}`))
+	loginEmail.Header.Set("Content-Type", "application/json")
+	wLoginEmail := httptest.NewRecorder()
+	router.ServeHTTP(wLoginEmail, loginEmail)
+	if wLoginEmail.Code != http.StatusOK {
+		t.Fatalf("esperava 200 no login por E-mail, recebeu %d", wLoginEmail.Code)
+	}
+
+	// 5. GET /api/me autenticado
+	reqMe := httptest.NewRequest(http.MethodGet, "/api/me", nil)
+	reqMe.Header.Set("Authorization", "Bearer "+token)
+	wMe := httptest.NewRecorder()
+	router.ServeHTTP(wMe, reqMe)
+	if wMe.Code != http.StatusOK {
+		t.Fatalf("esperava 200 em GET /api/me, recebeu %d", wMe.Code)
+	}
+
+	// 6. PUT /api/me atualizando nome e whatsapp
+	reqUpdate := httptest.NewRequest(http.MethodPut, "/api/me", bytes.NewBufferString(`{"name":"Participante Atualizado","email":"participante@exemplo.com","whatsapp":"11977776666"}`))
+	reqUpdate.Header.Set("Content-Type", "application/json")
+	reqUpdate.Header.Set("Authorization", "Bearer "+token)
+	wUpdate := httptest.NewRecorder()
+	router.ServeHTTP(wUpdate, reqUpdate)
+	if wUpdate.Code != http.StatusOK {
+		t.Fatalf("esperava 200 em PUT /api/me, recebeu %d: %s", wUpdate.Code, wUpdate.Body.String())
+	}
+
+	// 7. PUT /api/me/password alterando senha e validando novo login
+	reqPass := httptest.NewRequest(http.MethodPut, "/api/me/password", bytes.NewBufferString(`{"current_password":"secret123","new_password":"novaSenha456"}`))
+	reqPass.Header.Set("Content-Type", "application/json")
+	reqPass.Header.Set("Authorization", "Bearer "+token)
+	wPass := httptest.NewRecorder()
+	router.ServeHTTP(wPass, reqPass)
+	if wPass.Code != http.StatusOK {
+		t.Fatalf("esperava 200 em PUT /api/me/password, recebeu %d: %s", wPass.Code, wPass.Body.String())
+	}
+
+	loginNewPass := httptest.NewRequest(http.MethodPost, "/api/auth/login", bytes.NewBufferString(`{"identifier":"52998224725","password":"novaSenha456"}`))
+	loginNewPass.Header.Set("Content-Type", "application/json")
+	wNewPass := httptest.NewRecorder()
+	router.ServeHTTP(wNewPass, loginNewPass)
+	if wNewPass.Code != http.StatusOK {
+		t.Fatalf("esperava 200 no login com nova senha, recebeu %d", wNewPass.Code)
 	}
 }

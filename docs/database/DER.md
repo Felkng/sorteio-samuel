@@ -6,13 +6,25 @@
 
 ## 1. DER Atual (Sincronizado com as Migrations Aplicadas)
 
-**Última migration refletida:** `0002_landing_and_raffles_catalog` (`2026-11-27`)
+**Última migration refletida:** `0004_users_and_auth` (`2026-11-30`)
 
 ```mermaid
 erDiagram
     SCHEMA_MIGRATIONS {
         varchar version PK "Nome/versão da migration aplicada"
         timestamp applied_at "Data/hora UTC da aplicação"
+    }
+
+    USERS {
+        varchar id PK "UUID do usuário"
+        varchar name "Nome completo"
+        varchar cpf UK "11 dígitos, único (idx_users_cpf)"
+        varchar email UK "E-mail normalizado, único (idx_users_email)"
+        varchar whatsapp "WhatsApp com DDD"
+        varchar password_hash "Hash bcrypt da senha"
+        varchar role "user | admin"
+        timestamp created_at "Data/hora de criação"
+        timestamp updated_at "Última atualização"
     }
 
     LANDING_BLOCKS {

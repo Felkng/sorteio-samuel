@@ -121,6 +121,27 @@ Catálogo de sorteios da plataforma (ativos, rascunhos, encerrados e sorteados),
 
 ---
 
+### Tabela `users`
+Armazena as contas de participantes (`user`) e administradores (`admin`) da plataforma.
+
+| Coluna | Tipo | Restrições | Descrição |
+| :--- | :--- | :--- | :--- |
+| `id` | `VARCHAR(64)` | `PRIMARY KEY` | UUID v4 único do usuário. |
+| `name` | `VARCHAR(255)` | `NOT NULL` | Nome completo do usuário. |
+| `cpf` | `VARCHAR(11)` | `NOT NULL`, `UNIQUE` | CPF contendo apenas os 11 dígitos validados. |
+| `email` | `VARCHAR(255)` | `NOT NULL`, `UNIQUE` | E-mail normalizado em letras minúsculas. |
+| `whatsapp` | `VARCHAR(30)` | `NOT NULL` | Telefone/WhatsApp com DDD. |
+| `password_hash` | `VARCHAR(255)` | `NOT NULL` | Hash seguro da senha gerado via `bcrypt`. |
+| `role` | `VARCHAR(20)` | `NOT NULL`, `DEFAULT 'user'` | Papel de acesso (`user` ou `admin`). |
+| `created_at` | `TIMESTAMP` | `NOT NULL` | Data/hora UTC do cadastro. |
+| `updated_at` | `TIMESTAMP` | `NOT NULL` | Data/hora UTC da última atualização de perfil/senha. |
+
+**Índices em `users`:**
+- `idx_users_cpf` (`cpf`)
+- `idx_users_email` (`email`)
+
+---
+
 ## 3. Changelog de Alterações de DDL
 
 | Data | Migration | O que foi modificado | Reflexo no DER |
@@ -128,3 +149,4 @@ Catálogo de sorteios da plataforma (ativos, rascunhos, encerrados e sorteados),
 | `2026-11-27` | `0001_initial_poc_schema` | Extração do DDL inline da POC para sistema de migrations versionadas (`embed.FS` + tabela `schema_migrations`). Formalização das tabelas `tickets` e `ticket_reservations` com índices `idx_res_number`, `idx_res_txid`, `idx_res_extref` e `idx_res_status_expires`. | Criada Seção 1 (DER Atual) com `SCHEMA_MIGRATIONS`, `TICKETS` e `TICKET_RESERVATIONS`, e Seção 2 (DER Alvo) para evolução incremental. |
 | `2026-11-27` | `0002_landing_and_raffles_catalog` | Criação das tabelas `landing_blocks` (com índice `idx_landing_active_order`) e `raffles` (com índice `idx_raffles_status_created`) para suportar a Landing Page da história do Samuel e o catálogo de sorteios ativos/encerrados, incluindo seed inicial idempotente. | Promovidas as entidades `LANDING_BLOCKS` e `RAFFLES` para a Seção 1 (DER Atual) em `docs/database/DER.md`. |
 | `2026-11-27` | `0003_seed_landing_gallery_photos` | Migration de dados (seed) inserindo 3 blocos adicionais de imagem externa em `landing_blocks` para popular a Grade de Fotos na Landing Page e reordenando o bloco de vídeo. | Sem alteração estrutural no DER. |
+| `2026-11-30` | `0004_users_and_auth` | Criação da tabela `users` (com constraints `UNIQUE` em `cpf` e `email`, suporte a `role` `user`/`admin` e índices `idx_users_cpf` e `idx_users_email`) para autenticação JWT (E-mail ou CPF + Senha) e gestão de perfil. | Promovida a entidade `USERS` para a Seção 1 (DER Atual) em `docs/database/DER.md`. |

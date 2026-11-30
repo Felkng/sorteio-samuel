@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"sorteio_samuel/internal/auth"
 	"sorteio_samuel/internal/database"
 	"sorteio_samuel/internal/mercadopago"
 	"sorteio_samuel/internal/raffle"
@@ -19,21 +20,52 @@ import (
 	"github.com/joho/godotenv"
 )
 
+const defaultJWTSecret = "dev-sorteio-samuel-jwt-secret-change-in-prod"
+const jwtTokenTTL = 7 * 24 * time.Hour
+
 type ChooseNumberPixRequest struct {
-	Number   int    `json:"number" binding:"required,gt=0"`
+	Number int `json:"number" binding:"required,gt=0"`
+}
+
+type RegisterRequest struct {
+	Name     string `json:"name" binding:"required,min=2"`
+	CPF      string `json:"cpf" binding:"required"`
+	WhatsApp string `json:"whatsapp" binding:"required,min=8"`
 	Email    string `json:"email" binding:"required,email"`
-	WhatsApp string `json:"whatsapp" binding:"required"`
+	Password string `json:"password" binding:"required,min=6"`
+}
+
+type LoginRequest struct {
+	Identifier string `json:"identifier" binding:"required"` // E-mail ou CPF
+	Password   string `json:"password" binding:"required"`
+}
+
+type UpdateProfileRequest struct {
+	Name     string `json:"name" binding:"required,min=2"`
+	Email    string `json:"email" binding:"required,email"`
+	WhatsApp string `json:"whatsapp" binding:"required,min=8"`
+}
+
+type UpdatePasswordRequest struct {
+	CurrentPassword string `json:"current_password" binding:"required"`
+	NewPassword     string `json:"new_password" binding:"required,min=6"`
 }
 
 type Server struct {
 	mpClient   *mercadopago.Client
 	raffleRepo raffle.Repository
+	jwtSecret  string
 }
 
-func NewServer(mpClient *mercadopago.Client, raffleRepo raffle.Repository) *Server {
+func NewServer(mpClient *mercadopago.Client, raffleRepo raffle.Repository, jwtSecret ...string) *Server {
+	secret := defaultJWTSecret
+	if len(jwtSecret) > 0 && strings.TrimSpace(jwtSecret[0]) != "" {
+		secret = strings.TrimSpace(jwtSecret[0])
+	}
 	return &Server{
 		mpClient:   mpClient,
 		raffleRepo: raffleRepo,
+		jwtSecret:  secret,
 	}
 }
 
@@ -52,14 +84,27 @@ func (s *Server) SetupRouter() *gin.Engine {
 		c.Next()
 	})
 
+	// Rotas públicas
 	r.GET("/health", s.handleHealth)
 	r.GET("/api/landing", s.handleGetLanding)
 	r.GET("/api/raffles", s.handleListRaffles)
 	r.GET("/api/raffles/:id", s.handleGetRaffle)
 	r.GET("/api/numbers", s.handleListNumbers)
 
-	// Checkout Transparente via Payments API (/v1/payments)
-	r.POST("/api/payments/pix", s.handleCreatePixPayment)
+	// Autenticação (E-mail ou CPF + Senha)
+	r.POST("/api/auth/register", s.handleRegister)
+	r.POST("/api/auth/login", s.handleLogin)
+
+	// Rotas autenticadas (Participante ou Admin)
+	authGroup := r.Group("/api", auth.AuthRequired(s.jwtSecret))
+	{
+		authGroup.GET("/me", s.handleGetMe)
+		authGroup.PUT("/me", s.handleUpdateMe)
+		authGroup.PUT("/me/password", s.handleUpdatePassword)
+		authGroup.POST("/payments/pix", s.handleCreatePixPayment)
+	}
+
+	// Consulta de status do pagamento (usada pelo polling após criação)
 	r.GET("/api/payments/:id", s.handleGetPaymentStatus)
 
 	// Webhook do Mercado Pago (confirma pagamento de Payment e marca número como PAGO)
@@ -79,6 +124,156 @@ func (s *Server) handleHealth(c *gin.Context) {
 		"mp_access_token_present":   s.mpClient.AccessToken != "" && !strings.Contains(s.mpClient.AccessToken, "coloque_seu"),
 		"mp_user_id_present":        s.mpClient.UserID != "" && !strings.Contains(s.mpClient.UserID, "coloque_seu"),
 		"mp_webhook_url_configured": s.mpClient.WebhookURL != "",
+	})
+}
+
+func (s *Server) handleRegister(c *gin.Context) {
+	var req RegisterRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "dados inválidos: verifique nome, CPF, WhatsApp, e-mail e senha (mín. 6 caracteres)"})
+		return
+	}
+
+	if !auth.ValidateCPF(req.CPF) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "CPF inválido"})
+		return
+	}
+
+	hash, err := auth.HashPassword(req.Password)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "erro ao processar senha"})
+		return
+	}
+
+	user, err := s.raffleRepo.CreateUser(c.Request.Context(), raffle.User{
+		Name:         req.Name,
+		CPF:          req.CPF,
+		Email:        req.Email,
+		WhatsApp:     req.WhatsApp,
+		PasswordHash: hash,
+		Role:         raffle.UserRoleUser,
+	})
+	if err != nil {
+		c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
+		return
+	}
+
+	token, err := auth.GenerateToken(s.jwtSecret, user.ID, string(user.Role), jwtTokenTTL)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "erro ao gerar token de sessão"})
+		return
+	}
+
+	c.JSON(http.StatusCreated, gin.H{
+		"token": token,
+		"user":  user,
+	})
+}
+
+func (s *Server) handleLogin(c *gin.Context) {
+	var req LoginRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "informe e-mail ou CPF e senha"})
+		return
+	}
+
+	user, err := s.raffleRepo.GetUserByEmailOrCPF(c.Request.Context(), req.Identifier)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "erro ao buscar conta"})
+		return
+	}
+	if user == nil || !auth.CheckPassword(user.PasswordHash, req.Password) {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "e-mail/CPF ou senha inválidos"})
+		return
+	}
+
+	token, err := auth.GenerateToken(s.jwtSecret, user.ID, string(user.Role), jwtTokenTTL)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "erro ao gerar token de sessão"})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"token": token,
+		"user":  user,
+	})
+}
+
+func (s *Server) handleGetMe(c *gin.Context) {
+	userID := c.GetString(auth.ContextUserIDKey)
+	user, err := s.raffleRepo.GetUserByID(c.Request.Context(), userID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	if user == nil {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "usuário não encontrado"})
+		return
+	}
+
+	tickets, err := s.raffleRepo.ListReservationsByEmail(c.Request.Context(), user.Email)
+	if err != nil {
+		tickets = []raffle.Reservation{}
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"user":    user,
+		"tickets": tickets,
+	})
+}
+
+func (s *Server) handleUpdateMe(c *gin.Context) {
+	userID := c.GetString(auth.ContextUserIDKey)
+	var req UpdateProfileRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "dados inválidos para atualização de perfil"})
+		return
+	}
+
+	updated, err := s.raffleRepo.UpdateUserProfile(c.Request.Context(), userID, req.Name, req.Email, req.WhatsApp)
+	if err != nil {
+		c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"message": "Perfil atualizado com sucesso",
+		"user":    updated,
+	})
+}
+
+func (s *Server) handleUpdatePassword(c *gin.Context) {
+	userID := c.GetString(auth.ContextUserIDKey)
+	var req UpdatePasswordRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "informe a senha atual e a nova senha (mín. 6 caracteres)"})
+		return
+	}
+
+	user, err := s.raffleRepo.GetUserByID(c.Request.Context(), userID)
+	if err != nil || user == nil {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "usuário não encontrado"})
+		return
+	}
+
+	if !auth.CheckPassword(user.PasswordHash, req.CurrentPassword) {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "senha atual incorreta"})
+		return
+	}
+
+	newHash, err := auth.HashPassword(req.NewPassword)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "erro ao processar nova senha"})
+		return
+	}
+
+	if err := s.raffleRepo.UpdateUserPassword(c.Request.Context(), userID, newHash); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "erro ao atualizar senha"})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"message": "Senha alterada com sucesso",
 	})
 }
 
@@ -151,11 +346,18 @@ func (s *Server) handleCreatePixPayment(c *gin.Context) {
 		return
 	}
 
-	// Reserva transacional no banco com TTL de 3 minutos
+	userID := c.GetString(auth.ContextUserIDKey)
+	user, err := s.raffleRepo.GetUserByID(c.Request.Context(), userID)
+	if err != nil || user == nil {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "usuário autenticado não encontrado"})
+		return
+	}
+
+	// Reserva transacional no banco com TTL de 3 minutos usando os dados do usuário logado
 	ttl := 3 * time.Minute
 	amount := 1.00 // Cota fixa R$ 1,00
 
-	reservation, err := s.raffleRepo.CheckAndReserve(c.Request.Context(), req.Number, req.Email, req.WhatsApp, amount, ttl)
+	reservation, err := s.raffleRepo.CheckAndReserve(c.Request.Context(), req.Number, user.Email, user.WhatsApp, amount, ttl)
 	if err != nil {
 		c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
 		return
@@ -165,7 +367,7 @@ func (s *Server) handleCreatePixPayment(c *gin.Context) {
 	payResp, rawBody, status, err := s.mpClient.CreatePixPayment(
 		c.Request.Context(),
 		amount,
-		req.Email,
+		user.Email,
 		reservation.ExternalReference,
 		description,
 	)
@@ -272,10 +474,10 @@ func (s *Server) handleWebhook(c *gin.Context) {
 		txID := fmt.Sprintf("%d", payResp.ID)
 		reservation, err := s.raffleRepo.ConfirmPayment(c.Request.Context(), txID, payResp.ExternalReference)
 		c.JSON(http.StatusOK, gin.H{
-			"status":       "confirmed",
-			"type":         "payment",
-			"confirmed":    err == nil,
-			"reservation":  reservation,
+			"status":      "confirmed",
+			"type":        "payment",
+			"confirmed":   err == nil,
+			"reservation": reservation,
 		})
 		return
 	}
@@ -340,6 +542,48 @@ func (s *Server) handleCreatePOS(c *gin.Context) {
 	c.Data(status, "application/json", respBytes)
 }
 
+func seedAdminIfConfigured(ctx context.Context, repo raffle.Repository) {
+	email := strings.TrimSpace(os.Getenv("ADMIN_EMAIL"))
+	cpf := strings.TrimSpace(os.Getenv("ADMIN_CPF"))
+	password := os.Getenv("ADMIN_PASSWORD")
+	if email == "" || cpf == "" || password == "" {
+		return
+	}
+
+	count, err := repo.CountAdmins(ctx)
+	if err != nil || count > 0 {
+		return
+	}
+
+	name := strings.TrimSpace(os.Getenv("ADMIN_NAME"))
+	if name == "" {
+		name = "Administrador"
+	}
+	whatsapp := strings.TrimSpace(os.Getenv("ADMIN_WHATSAPP"))
+	if whatsapp == "" {
+		whatsapp = "00000000000"
+	}
+
+	hash, err := auth.HashPassword(password)
+	if err != nil {
+		log.Printf("[Seed Admin] Erro ao gerar hash da senha: %v", err)
+		return
+	}
+
+	if _, err := repo.CreateUser(ctx, raffle.User{
+		Name:         name,
+		CPF:          cpf,
+		Email:        email,
+		WhatsApp:     whatsapp,
+		PasswordHash: hash,
+		Role:         raffle.UserRoleAdmin,
+	}); err != nil {
+		log.Printf("[Seed Admin] Aviso ao criar admin inicial: %v", err)
+		return
+	}
+	log.Printf("[Seed Admin] Conta administradora inicial criada (%s)", email)
+}
+
 func main() {
 	if err := godotenv.Load(); err != nil {
 		log.Println("Aviso: arquivo .env não encontrado, utilizando variáveis de ambiente do sistema.")
@@ -361,6 +605,8 @@ func main() {
 	}
 	defer repo.Close()
 
+	seedAdminIfConfigured(context.Background(), repo)
+
 	// Background worker para expirar reservas após 3 minutos
 	go func() {
 		ticker := time.NewTicker(30 * time.Second)
@@ -375,9 +621,10 @@ func main() {
 	accessToken := os.Getenv("MP_ACCESS_TOKEN")
 	userID := os.Getenv("MP_USER_ID")
 	webhookURL := os.Getenv("MP_WEBHOOK_URL")
+	jwtSecret := os.Getenv("JWT_SECRET")
 
 	mpClient := mercadopago.NewClient(accessToken, userID, webhookURL)
-	srv := NewServer(mpClient, repo)
+	srv := NewServer(mpClient, repo, jwtSecret)
 
 	router := srv.SetupRouter()
 	log.Printf("Servidor Sorteio Online iniciado na porta :%s (Banco: %s)", port, dbPath)

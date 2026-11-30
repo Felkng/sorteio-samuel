@@ -99,12 +99,40 @@ type Raffle struct {
 	CreatedAt           time.Time    `json:"created_at"`
 }
 
+type UserRole string
+
+const (
+	UserRoleUser  UserRole = "user"
+	UserRoleAdmin UserRole = "admin"
+)
+
+type User struct {
+	ID           string    `json:"id"`
+	Name         string    `json:"name"`
+	CPF          string    `json:"cpf"`
+	Email        string    `json:"email"`
+	WhatsApp     string    `json:"whatsapp"`
+	PasswordHash string    `json:"-"`
+	Role         UserRole  `json:"role"`
+	CreatedAt    time.Time `json:"created_at"`
+	UpdatedAt    time.Time `json:"updated_at"`
+}
+
 // Repository define a interface de persistência do sorteio (compatível com SQLite e PostgreSQL).
 type Repository interface {
 	// Fase 1 — Landing Page e Catálogo de Sorteios
 	ListLandingBlocks(ctx context.Context) ([]LandingBlock, error)
 	ListPublicRaffles(ctx context.Context) ([]Raffle, error)
 	GetRaffleByID(ctx context.Context, id string) (*Raffle, error)
+
+	// Fase 2 — Usuários, Autenticação e Perfil
+	CreateUser(ctx context.Context, user User) (*User, error)
+	GetUserByID(ctx context.Context, id string) (*User, error)
+	GetUserByEmailOrCPF(ctx context.Context, identifier string) (*User, error)
+	UpdateUserProfile(ctx context.Context, id, name, email, whatsapp string) (*User, error)
+	UpdateUserPassword(ctx context.Context, id, passwordHash string) error
+	ListReservationsByEmail(ctx context.Context, email string) ([]Reservation, error)
+	CountAdmins(ctx context.Context) (int, error)
 
 	// CheckAndReserve tenta reservar um número de forma transacional com TTL.
 	CheckAndReserve(ctx context.Context, number int, email, whatsapp string, amount float64, ttl time.Duration) (*Reservation, error)
