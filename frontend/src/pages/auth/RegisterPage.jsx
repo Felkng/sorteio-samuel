@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import {
-  Alert,
   Box,
   Button,
   CircularProgress,
@@ -13,6 +12,7 @@ import {
 } from '@mui/material';
 import { Link as RouterLink, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
+import { useNotification } from '../../contexts/NotificationContext';
 import PasswordField from '../../components/common/PasswordField';
 import {
   formatCPF,
@@ -24,6 +24,7 @@ import {
 
 export default function RegisterPage() {
   const { register } = useAuth();
+  const { notifyError, notifySuccess } = useNotification();
   const navigate = useNavigate();
   const location = useLocation();
   const fromPath = location.state?.from || '/sorteios';
@@ -36,7 +37,6 @@ export default function RegisterPage() {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [fieldErrors, setFieldErrors] = useState({});
   const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState('');
 
   const clearFieldError = (field) => {
     if (fieldErrors[field]) {
@@ -61,7 +61,6 @@ export default function RegisterPage() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    setError('');
     const errs = validateForm();
     if (Object.keys(errs).length > 0) {
       setFieldErrors(errs);
@@ -77,9 +76,10 @@ export default function RegisterPage() {
         email: email.trim(),
         password,
       });
+      notifySuccess('Conta criada com sucesso!');
       navigate(fromPath, { replace: true });
     } catch (err) {
-      setError(err.message || 'Não foi possível concluir o cadastro.');
+      notifyError(err.message || 'Não foi possível concluir o cadastro.');
     } finally {
       setSubmitting(false);
     }
@@ -94,12 +94,6 @@ export default function RegisterPage() {
         <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
           Cadastre-se uma única vez para reservar números rapidamente e guardar seus comprovantes.
         </Typography>
-
-        {error && (
-          <Alert severity="error" sx={{ mb: 2.5 }}>
-            {error}
-          </Alert>
-        )}
 
         <Box component="form" onSubmit={handleSubmit} noValidate>
           <Stack spacing={2}>

@@ -14,6 +14,7 @@ import {
 } from '@mui/material';
 import { Navigate } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
+import { useNotification } from '../../contexts/NotificationContext';
 import { getMe, updatePassword, updateProfile } from '../../services/api';
 import StatusBadge from '../../components/common/StatusBadge';
 import PasswordField from '../../components/common/PasswordField';
@@ -21,6 +22,7 @@ import { formatCPF, formatWhatsApp, isValidEmail, isValidWhatsApp } from '../../
 
 export default function ProfilePage() {
   const { user, isAuthenticated, setUser, logout } = useAuth();
+  const { notifySuccess, notifyError } = useNotification();
   const [tab, setTab] = useState(0);
   const [tickets, setTickets] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -29,16 +31,12 @@ export default function ProfilePage() {
   const [name, setName] = useState(user?.name || '');
   const [email, setEmail] = useState(user?.email || '');
   const [whatsapp, setWhatsapp] = useState(formatWhatsApp(user?.whatsapp || ''));
-  const [profileMsg, setProfileMsg] = useState('');
-  const [profileErr, setProfileErr] = useState('');
   const [savingProfile, setSavingProfile] = useState(false);
 
   // Form Senha
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
-  const [passMsg, setPassMsg] = useState('');
-  const [passErr, setPassErr] = useState('');
   const [savingPass, setSavingPass] = useState(false);
 
   useEffect(() => {
@@ -70,23 +68,21 @@ export default function ProfilePage() {
 
   const handleSaveProfile = async (e) => {
     e.preventDefault();
-    setProfileMsg('');
-    setProfileErr('');
     if (!email.includes('@') || !isValidEmail(email)) {
-      setProfileErr('Informe um e-mail válido contendo @.');
+      notifyError('Informe um e-mail válido contendo @.');
       return;
     }
     if (!isValidWhatsApp(whatsapp)) {
-      setProfileErr('Informe um WhatsApp válido com DDD e 8 ou 9 dígitos.');
+      notifyError('Informe um WhatsApp válido com DDD e 8 ou 9 dígitos.');
       return;
     }
     setSavingProfile(true);
     try {
       const data = await updateProfile({ name, email, whatsapp });
       setUser(data.user);
-      setProfileMsg('Dados atualizados com sucesso!');
+      notifySuccess('Dados atualizados com sucesso!');
     } catch (err) {
-      setProfileErr(err.message || 'Erro ao atualizar dados.');
+      notifyError(err.message || 'Erro ao atualizar dados.');
     } finally {
       setSavingProfile(false);
     }
@@ -94,21 +90,19 @@ export default function ProfilePage() {
 
   const handleSavePassword = async (e) => {
     e.preventDefault();
-    setPassMsg('');
-    setPassErr('');
     if (newPassword !== confirmPassword) {
-      setPassErr('A nova senha e a confirmação não conferem.');
+      notifyError('A nova senha e a confirmação não conferem.');
       return;
     }
     setSavingPass(true);
     try {
       await updatePassword({ current_password: currentPassword, new_password: newPassword });
-      setPassMsg('Senha alterada com sucesso!');
+      notifySuccess('Senha alterada com sucesso!');
       setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');
     } catch (err) {
-      setPassErr(err.message || 'Erro ao alterar senha.');
+      notifyError(err.message || 'Erro ao alterar senha.');
     } finally {
       setSavingPass(false);
     }
@@ -140,8 +134,6 @@ export default function ProfilePage() {
         <Box sx={{ p: { xs: 3, md: 4 } }}>
           {tab === 0 && (
             <Box component="form" onSubmit={handleSaveProfile} maxWidth={460}>
-              {profileMsg && <Alert severity="success" sx={{ mb: 2 }}>{profileMsg}</Alert>}
-              {profileErr && <Alert severity="error" sx={{ mb: 2 }}>{profileErr}</Alert>}
               <Stack spacing={2.5}>
                 <TextField label="Nome completo" required fullWidth value={name} onChange={(e) => setName(e.target.value)} />
                 <TextField label="CPF" fullWidth value={formatCPF(user?.cpf || '')} disabled helperText="O CPF não pode ser alterado" />
@@ -163,8 +155,6 @@ export default function ProfilePage() {
 
           {tab === 1 && (
             <Box component="form" onSubmit={handleSavePassword} maxWidth={460}>
-              {passMsg && <Alert severity="success" sx={{ mb: 2 }}>{passMsg}</Alert>}
-              {passErr && <Alert severity="error" sx={{ mb: 2 }}>{passErr}</Alert>}
               <Stack spacing={2.5}>
                 <PasswordField label="Senha atual" required fullWidth value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} />
                 <PasswordField label="Nova senha" required fullWidth value={newPassword} onChange={(e) => setNewPassword(e.target.value)} helperText="Mínimo de 6 caracteres" />

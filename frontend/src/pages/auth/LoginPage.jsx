@@ -13,6 +13,7 @@ import {
 } from '@mui/material';
 import { Link as RouterLink, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
+import { useNotification } from '../../contexts/NotificationContext';
 import PasswordField from '../../components/common/PasswordField';
 import {
   formatLoginIdentifier,
@@ -23,6 +24,7 @@ import {
 
 export default function LoginPage() {
   const { login } = useAuth();
+  const { notifyError, notifySuccess } = useNotification();
   const navigate = useNavigate();
   const location = useLocation();
   const fromPath = location.state?.from || '/sorteios';
@@ -32,7 +34,6 @@ export default function LoginPage() {
   const [identifierError, setIdentifierError] = useState('');
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState('');
 
   const handleIdentifierChange = (e) => {
     const formatted = formatLoginIdentifier(e.target.value);
@@ -55,7 +56,6 @@ export default function LoginPage() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    setError('');
     const idErr = validateIdentifier(identifier);
     if (idErr) {
       setIdentifierError(idErr);
@@ -65,9 +65,10 @@ export default function LoginPage() {
     setSubmitting(true);
     try {
       await login({ identifier: identifier.trim(), password });
+      notifySuccess('Bem-vindo de volta!');
       navigate(fromPath, { replace: true });
     } catch (err) {
-      setError(err.message || 'Falha ao entrar. Verifique seus dados.');
+      notifyError(err.message || 'Falha ao entrar. Verifique seus dados.');
     } finally {
       setSubmitting(false);
     }
@@ -86,12 +87,6 @@ export default function LoginPage() {
         {infoNotice && (
           <Alert severity="info" sx={{ mb: 2.5 }}>
             {infoNotice}
-          </Alert>
-        )}
-
-        {error && (
-          <Alert severity="error" sx={{ mb: 2.5 }}>
-            {error}
           </Alert>
         )}
 

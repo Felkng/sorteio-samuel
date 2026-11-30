@@ -15,7 +15,6 @@ import {
   Divider,
   Grid,
   Paper,
-  Snackbar,
   Stack,
   Typography,
 } from '@mui/material';
@@ -34,6 +33,7 @@ import {
   getRaffleById,
 } from '../../services/api';
 import { useAuth } from '../../contexts/AuthContext';
+import { useNotification } from '../../contexts/NotificationContext';
 import StatusBadge from '../../components/common/StatusBadge';
 import { BRAND_COLORS } from '../../theme/theme';
 
@@ -43,6 +43,7 @@ export default function RaffleDetailPage() {
   const { id } = useParams();
   const navigate = useNavigate();
   const { user, isAuthenticated } = useAuth();
+  const { notifySuccess } = useNotification();
 
   const [raffle, setRaffle] = useState(null);
   const [tickets, setTickets] = useState([]);
@@ -61,7 +62,6 @@ export default function RaffleDetailPage() {
   const [isPaidSuccess, setIsPaidSuccess] = useState(false);
   const [timeLeft, setTimeLeft] = useState(180);
   const [isExpired, setIsExpired] = useState(false);
-  const [snackbarMessage, setSnackbarMessage] = useState('');
 
   const fetchNumbers = useCallback(async () => {
     try {
@@ -209,7 +209,7 @@ export default function RaffleDetailPage() {
   const copyToClipboard = (text) => {
     if (!text) return;
     navigator.clipboard.writeText(text);
-    setSnackbarMessage('Código PIX Copia e Cola copiado com sucesso!');
+    notifySuccess('Código PIX Copia e Cola copiado com sucesso!');
   };
 
   if (loading) {
@@ -492,13 +492,6 @@ export default function RaffleDetailPage() {
           </Button>
         </DialogActions>
       </Dialog>
-
-      <Snackbar
-        open={Boolean(snackbarMessage)}
-        autoHideDuration={3000}
-        onClose={() => setSnackbarMessage('')}
-        message={snackbarMessage}
-      />
     </Container>
   );
 }
