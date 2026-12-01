@@ -56,7 +56,7 @@ describe('AdminRaffleManagePage (/admin/sorteios/:id)', () => {
         winner_number: 2,
         draw_method: 'system_random',
       },
-      winner_user: { name: 'Carlos Silva', whatsapp: '11999990000' },
+      winner_user: { name: 'Carlos Silva', whatsapp: '11999990000', email: 'carlos@teste.com' },
     });
 
     render(
@@ -102,6 +102,8 @@ describe('AdminRaffleManagePage (/admin/sorteios/:id)', () => {
     await waitFor(() => {
       expect(screen.getByText(/Vencedor Oficial Apurado/i)).toBeInTheDocument();
       expect(screen.getByText('Número #2')).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: /Contatar via WhatsApp/i })).toHaveAttribute('href', expect.stringContaining('wa.me/5511999990000'));
+      expect(screen.getByRole('link', { name: /Contatar por E-mail/i })).toHaveAttribute('href', expect.stringContaining('mailto:carlos@teste.com'));
     });
   });
 });

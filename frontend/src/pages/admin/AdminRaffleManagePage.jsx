@@ -39,6 +39,8 @@ import BlockOutlinedIcon from '@mui/icons-material/BlockOutlined';
 import CasinoOutlinedIcon from '@mui/icons-material/CasinoOutlined';
 import SearchIcon from '@mui/icons-material/Search';
 import CloseIcon from '@mui/icons-material/Close';
+import WhatsAppIcon from '@mui/icons-material/WhatsApp';
+import EmailOutlinedIcon from '@mui/icons-material/EmailOutlined';
 import { Link as RouterLink, useParams } from 'react-router-dom';
 import AdminLayout from '../../components/layout/AdminLayout';
 import StatusBadge from '../../components/common/StatusBadge';
@@ -51,7 +53,7 @@ import {
   getAdminUsers,
 } from '../../services/api';
 import { useNotification } from '../../contexts/NotificationContext';
-import { formatCPF, formatWhatsApp, isValidEmail, isValidWhatsApp } from '../../utils/masks';
+import { formatCPF, formatWhatsApp, isValidEmail, isValidWhatsApp, onlyDigits } from '../../utils/masks';
 import { BRAND_COLORS } from '../../theme/theme';
 
 function formatBRL(value) {
@@ -256,6 +258,25 @@ export default function AdminRaffleManagePage() {
     if (raffle?.winner_number == null) return null;
     return ticketMap[raffle.winner_number] || null;
   }, [raffle, ticketMap]);
+
+  const winnerName = drawResult?.winner_user?.name || winnerParticipant?.buyer_name || '';
+  const winnerWhatsApp = drawResult?.winner_user?.whatsapp || winnerParticipant?.buyer_whatsapp || '';
+  const winnerEmail = drawResult?.winner_user?.email || winnerParticipant?.buyer_email || '';
+
+  const winnerWhatsAppUrl = useMemo(() => {
+    const digits = onlyDigits(winnerWhatsApp);
+    if (!digits) return '';
+    const phone = digits.startsWith('55') && digits.length >= 12 ? digits : `55${digits}`;
+    const msg = `Olá${winnerName ? `, ${winnerName}` : ''}! Parabéns! Você foi o vencedor do sorteio "${raffle?.title || ''}" com o número #${raffle?.winner_number}!`;
+    return `https://wa.me/${phone}?text=${encodeURIComponent(msg)}`;
+  }, [winnerWhatsApp, winnerName, raffle]);
+
+  const winnerEmailUrl = useMemo(() => {
+    if (!winnerEmail) return '';
+    const subject = `Parabéns! Você venceu o sorteio ${raffle?.title || ''}`;
+    const body = `Olá${winnerName ? `, ${winnerName}` : ''}!\n\nParabéns! Seu bilhete #${raffle?.winner_number} foi o grande vencedor do sorteio "${raffle?.title || ''}".\n\nEntre em contato para combinarmos a entrega do seu prêmio!`;
+    return `mailto:${winnerEmail}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+  }, [winnerEmail, winnerName, raffle]);
 
   return (
     <AdminLayout
@@ -633,6 +654,42 @@ export default function AdminRaffleManagePage() {
                         Método: {raffle.draw_method === 'system_random' ? 'Sorteio Automático pelo Sistema' : 'Sorteio Físico'}
                         {raffle.draw_notes ? ` · ${raffle.draw_notes}` : ''}
                       </Typography>
+
+                      {(winnerWhatsAppUrl || winnerEmailUrl) && (
+                        <Stack
+                          direction={{ xs: 'column', sm: 'row' }}
+                          spacing={1.5}
+                          justifyContent="center"
+                          sx={{ mt: 3 }}
+                        >
+                          {winnerWhatsAppUrl && (
+                            <Button
+                              component="a"
+                              href={winnerWhatsAppUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              variant="contained"
+                              color="primary"
+                              startIcon={<WhatsAppIcon />}
+                              sx={{ borderRadius: 2 }}
+                            >
+                              Contatar via WhatsApp
+                            </Button>
+                          )}
+                          {winnerEmailUrl && (
+                            <Button
+                              component="a"
+                              href={winnerEmailUrl}
+                              variant="outlined"
+                              color="primary"
+                              startIcon={<EmailOutlinedIcon />}
+                              sx={{ borderRadius: 2 }}
+                            >
+                              Contatar por E-mail
+                            </Button>
+                          )}
+                        </Stack>
+                      )}
                     </Paper>
                   ) : (
                     <>
