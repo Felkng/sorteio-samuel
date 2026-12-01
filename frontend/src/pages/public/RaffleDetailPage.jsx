@@ -505,23 +505,14 @@ export default function RaffleDetailPage() {
       ) : (
         /* Modo Faixa Fixa: Grade com Seleção Múltipla e Busca Automática (Debounce) */
         <Box>
-          <Stack
-            direction={{ xs: 'column', sm: 'row' }}
-            spacing={2}
-            justifyContent="space-between"
-            alignItems={{ xs: 'stretch', sm: 'center' }}
-            sx={{ mb: 2.5 }}
-          >
-            <Typography variant="body2" color="text.secondary">
-              Toque em um ou mais números disponíveis para selecioná-los e pagar tudo em um único QR Code PIX.
-            </Typography>
+          <Stack spacing={1.25} sx={{ mb: 2.5 }}>
             <TextField
               size="small"
               placeholder="Pesquisar número (ex: 42)..."
               value={numberSearch}
               onChange={(e) => setNumberSearch(e.target.value)}
               inputProps={{ inputMode: 'numeric', 'aria-label': 'Pesquisar número' }}
-              sx={{ width: { xs: '100%', sm: 260 }, flexShrink: 0 }}
+              sx={{ width: { xs: '100%', sm: 340 } }}
               InputProps={{
                 startAdornment: (
                   <InputAdornment position="start">
@@ -544,6 +535,9 @@ export default function RaffleDetailPage() {
                 ) : null,
               }}
             />
+            <Typography variant="body2" color="text.secondary">
+              Toque em um ou mais números disponíveis para selecioná-los e pagar tudo em um único QR Code PIX.
+            </Typography>
           </Stack>
 
           {visibleFixedNumbers.length === 0 ? (
