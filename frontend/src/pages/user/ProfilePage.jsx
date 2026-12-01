@@ -22,6 +22,7 @@ import QrCode2Icon from '@mui/icons-material/QrCode2';
 import ConfirmationNumberOutlinedIcon from '@mui/icons-material/ConfirmationNumberOutlined';
 import ArrowForwardIcon from '@mui/icons-material/ArrowForward';
 import LogoutIcon from '@mui/icons-material/Logout';
+import VerifiedOutlinedIcon from '@mui/icons-material/VerifiedOutlined';
 import { Link as RouterLink, Navigate } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
 import { useNotification } from '../../contexts/NotificationContext';
@@ -30,6 +31,19 @@ import StatusBadge from '../../components/common/StatusBadge';
 import PasswordField from '../../components/common/PasswordField';
 import ReceiptCard from '../../components/common/ReceiptCard';
 import { formatCPF, formatWhatsApp, isValidEmail, isValidWhatsApp } from '../../utils/masks';
+
+function formatTicketDate(value) {
+  if (!value) return '';
+  try {
+    return new Date(value).toLocaleDateString('pt-BR', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+    });
+  } catch {
+    return '';
+  }
+}
 
 export default function ProfilePage() {
   const { user, isAuthenticated, setUser, logout } = useAuth();
@@ -271,37 +285,58 @@ export default function ProfilePage() {
                           key={rc.id}
                           variant="outlined"
                           sx={{
-                            p: 2.25,
                             borderRadius: 2,
+                            overflow: 'hidden',
                             height: '100%',
                             display: 'flex',
                             flexDirection: 'column',
                             justifyContent: 'space-between',
-                            gap: 1.5,
                             minWidth: 0,
+                            borderLeft: '4px solid',
+                            borderLeftColor: 'primary.main',
+                            transition: 'border-color 0.2s ease, transform 0.2s ease',
+                            '&:hover': {
+                              borderColor: 'primary.main',
+                              transform: 'translateY(-2px)',
+                            },
                           }}
                         >
-                          <Stack direction="row" justifyContent="space-between" alignItems="center">
-                            <Typography variant="subtitle1" fontWeight={700}>
-                              Bilhete #{rc.number}
-                            </Typography>
-                            <StatusBadge status="paid" />
-                          </Stack>
+                          <Box sx={{ p: 2.25 }}>
+                            <Stack direction="row" justifyContent="space-between" alignItems="flex-start" spacing={1}>
+                              <Box>
+                                <Typography variant="caption" color="text.secondary" sx={{ display: 'block', lineHeight: 1.2 }}>
+                                  Número da sorte
+                                </Typography>
+                                <Typography variant="h5" fontWeight={800} color="text.primary" sx={{ mt: 0.25 }}>
+                                  Bilhete #{rc.number}
+                                </Typography>
+                              </Box>
+                              <StatusBadge status="paid" />
+                            </Stack>
 
-                          <Typography variant="caption" color="text.secondary" sx={{ fontFamily: 'monospace' }}>
-                            Código: {rc.auth_hash?.slice(0, 18)}...
-                          </Typography>
+                            <Stack direction="row" spacing={0.75} alignItems="center" sx={{ mt: 2 }}>
+                              <VerifiedOutlinedIcon sx={{ fontSize: 16, color: 'primary.main' }} />
+                              <Typography variant="caption" color="text.secondary">
+                                {rc.issued_at
+                                  ? `Confirmado em ${formatTicketDate(rc.issued_at)}`
+                                  : 'Comprovante oficial disponível'}
+                              </Typography>
+                            </Stack>
+                          </Box>
 
-                          <Button
-                            size="small"
-                            variant="outlined"
-                            fullWidth
-                            startIcon={<QrCode2Icon fontSize="small" />}
-                            onClick={() => setSelectedReceipt(rc)}
-                            sx={{ borderRadius: 2 }}
-                          >
-                            Ver Comprovante
-                          </Button>
+                          <Box sx={{ px: 2.25, pb: 2.25, pt: 1.5, borderTop: '1px dashed', borderColor: 'divider' }}>
+                            <Button
+                              size="small"
+                              variant="outlined"
+                              color="primary"
+                              fullWidth
+                              startIcon={<QrCode2Icon fontSize="small" />}
+                              onClick={() => setSelectedReceipt(rc)}
+                              sx={{ borderRadius: 2 }}
+                            >
+                              Ver Comprovante
+                            </Button>
+                          </Box>
                         </Paper>
                       ))}
                     </Box>
