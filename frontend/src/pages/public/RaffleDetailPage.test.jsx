@@ -158,4 +158,36 @@ describe('RaffleDetailPage (/sorteios/:id)', () => {
       expect(screen.getByRole('button', { name: /Gerar PIX Unificado/i })).toBeInTheDocument();
     });
   });
+
+  it('filtra números automaticamente após debounce na busca e exibe mídia anexada do prêmio', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(api, 'getRaffleById').mockResolvedValueOnce({
+      raffle: {
+        id: 'raffle-samuel-01',
+        title: '1º Sorteio Solidário',
+        description: 'Prêmio especial',
+        ticket_price: 1.0,
+        range_mode: 'fixed',
+        range_start: 1,
+        range_end: 20,
+        status: 'active',
+        metadata_json: JSON.stringify({ media: [{ url: '/uploads/premio.png', type: 'image' }] }),
+      },
+    });
+    vi.spyOn(api, 'getRaffleTickets').mockResolvedValueOnce({ tickets: [] });
+
+    renderRoute('/sorteios/raffle-samuel-01', { id: 'u1', name: 'Maria', email: 'maria@teste.com' });
+
+    await waitFor(() => {
+      expect(screen.getByText('#1')).toBeInTheDocument();
+      expect(screen.getByAltText(/1º Sorteio Solidário - foto 1/i)).toHaveAttribute('src', '/uploads/premio.png');
+    });
+
+    await user.type(screen.getByLabelText(/Pesquisar número/i), '17');
+
+    await waitFor(() => {
+      expect(screen.getByText('#17')).toBeInTheDocument();
+      expect(screen.queryByText('#1')).not.toBeInTheDocument();
+    });
+  });
 });

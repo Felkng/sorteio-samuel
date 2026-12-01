@@ -15,6 +15,10 @@ export default defineConfig({
         target: process.env.VITE_PROXY_TARGET || 'http://backend:8080',
         changeOrigin: true,
       },
+      '/uploads': {
+        target: process.env.VITE_PROXY_TARGET || 'http://backend:8080',
+        changeOrigin: true,
+      },
     },
   },
   test: {

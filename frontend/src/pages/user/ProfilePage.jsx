@@ -258,46 +258,53 @@ export default function ProfilePage() {
                       )}
                     </Stack>
 
-                    <Grid container spacing={2}>
+                    <Box
+                      sx={{
+                        display: 'grid',
+                        gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', md: 'repeat(3, 1fr)' },
+                        gap: 2,
+                        width: '100%',
+                      }}
+                    >
                       {group.items.map((rc) => (
-                        <Grid item xs={12} sm={6} md={4} key={rc.id}>
-                          <Paper
-                            variant="outlined"
-                            sx={{
-                              p: 2.25,
-                              borderRadius: 2,
-                              height: '100%',
-                              display: 'flex',
-                              flexDirection: 'column',
-                              justifyContent: 'space-between',
-                              gap: 1.5,
-                            }}
-                          >
-                            <Stack direction="row" justifyContent="space-between" alignItems="center">
-                              <Typography variant="subtitle1" fontWeight={700}>
-                                Bilhete #{rc.number}
-                              </Typography>
-                              <StatusBadge status="paid" />
-                            </Stack>
-
-                            <Typography variant="caption" color="text.secondary" sx={{ fontFamily: 'monospace' }}>
-                              SHA: {rc.auth_hash?.slice(0, 18)}...
+                        <Paper
+                          key={rc.id}
+                          variant="outlined"
+                          sx={{
+                            p: 2.25,
+                            borderRadius: 2,
+                            height: '100%',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            justifyContent: 'space-between',
+                            gap: 1.5,
+                            minWidth: 0,
+                          }}
+                        >
+                          <Stack direction="row" justifyContent="space-between" alignItems="center">
+                            <Typography variant="subtitle1" fontWeight={700}>
+                              Bilhete #{rc.number}
                             </Typography>
+                            <StatusBadge status="paid" />
+                          </Stack>
 
-                            <Button
-                              size="small"
-                              variant="outlined"
-                              fullWidth
-                              startIcon={<QrCode2Icon fontSize="small" />}
-                              onClick={() => setSelectedReceipt(rc)}
-                              sx={{ borderRadius: 2 }}
-                            >
-                              Ver Comprovante
-                            </Button>
-                          </Paper>
-                        </Grid>
+                          <Typography variant="caption" color="text.secondary" sx={{ fontFamily: 'monospace' }}>
+                            SHA: {rc.auth_hash?.slice(0, 18)}...
+                          </Typography>
+
+                          <Button
+                            size="small"
+                            variant="outlined"
+                            fullWidth
+                            startIcon={<QrCode2Icon fontSize="small" />}
+                            onClick={() => setSelectedReceipt(rc)}
+                            sx={{ borderRadius: 2 }}
+                          >
+                            Ver Comprovante
+                          </Button>
+                        </Paper>
                       ))}
-                    </Grid>
+                    </Box>
                   </Box>
                 ))}
 
@@ -307,32 +314,39 @@ export default function ProfilePage() {
                     <Typography variant="subtitle1" fontWeight={700} mb={2}>
                       Outras Reservas
                     </Typography>
-                    <Grid container spacing={2}>
+                    <Box
+                      sx={{
+                        display: 'grid',
+                        gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', md: 'repeat(3, 1fr)' },
+                        gap: 2,
+                        width: '100%',
+                      }}
+                    >
                       {tickets.map((tk) => (
-                        <Grid item xs={12} sm={6} md={4} key={tk.id}>
-                          <Paper
-                            variant="outlined"
-                            sx={{
-                              p: 2,
-                              borderRadius: 2,
-                              display: 'flex',
-                              justifyContent: 'space-between',
-                              alignItems: 'center',
-                            }}
-                          >
-                            <Box>
-                              <Typography variant="subtitle1" fontWeight={700}>
-                                Bilhete #{tk.number}
-                              </Typography>
-                              <Typography variant="caption" color="text.secondary">
-                                Valor: R$ {Number(tk.amount || 1).toFixed(2).replace('.', ',')}
-                              </Typography>
-                            </Box>
-                            <StatusBadge status={tk.status} />
-                          </Paper>
-                        </Grid>
+                        <Paper
+                          key={tk.id}
+                          variant="outlined"
+                          sx={{
+                            p: 2,
+                            borderRadius: 2,
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            minWidth: 0,
+                          }}
+                        >
+                          <Box>
+                            <Typography variant="subtitle1" fontWeight={700}>
+                              Bilhete #{tk.number}
+                            </Typography>
+                            <Typography variant="caption" color="text.secondary">
+                              Valor: R$ {Number(tk.amount || 1).toFixed(2).replace('.', ',')}
+                            </Typography>
+                          </Box>
+                          <StatusBadge status={tk.status} />
+                        </Paper>
                       ))}
-                    </Grid>
+                    </Box>
                   </Box>
                 )}
               </Stack>
@@ -342,112 +356,122 @@ export default function ProfilePage() {
 
         {/* ABA 1: MEUS DADOS */}
         {tab === 1 && (
-          <Grid container spacing={4}>
-            <Grid item xs={12} md={4}>
+          <Box
+            sx={{
+              display: 'grid',
+              gridTemplateColumns: { xs: '1fr', md: '1fr 2fr' },
+              gap: { xs: 3, md: 4 },
+              width: '100%',
+            }}
+          >
+            <Box sx={{ minWidth: 0 }}>
               <Typography variant="h6" fontWeight={700} gutterBottom>
                 Dados Pessoais
               </Typography>
               <Typography variant="body2" color="text.secondary">
                 Mantenha seu e-mail e WhatsApp atualizados para receber notificações e comprovantes das suas participações.
               </Typography>
-            </Grid>
-            <Grid item xs={12} md={8}>
-              <Box component="form" onSubmit={handleSaveProfile} maxWidth={540}>
-                <Stack spacing={2.5}>
-                  <TextField
-                    label="Nome completo"
-                    required
-                    fullWidth
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                  />
-                  <TextField
-                    label="CPF"
-                    fullWidth
-                    value={formatCPF(user?.cpf || '')}
-                    disabled
-                    helperText="Para corrigir o CPF, entre em contato com o administrador"
-                  />
-                  <TextField
-                    label="E-mail"
-                    type="email"
-                    required
-                    fullWidth
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                  />
-                  <TextField
-                    label="WhatsApp"
-                    required
-                    fullWidth
-                    value={whatsapp}
-                    onChange={(e) => setWhatsapp(formatWhatsApp(e.target.value))}
-                    inputProps={{ maxLength: 15, inputMode: 'numeric' }}
-                  />
-                  <Button
-                    type="submit"
-                    variant="contained"
-                    color="primary"
-                    disabled={savingProfile}
-                    sx={{ borderRadius: 2, alignSelf: 'flex-start', px: 4 }}
-                  >
-                    {savingProfile ? <CircularProgress size={20} color="inherit" /> : 'Salvar Alterações'}
-                  </Button>
-                </Stack>
-              </Box>
-            </Grid>
-          </Grid>
+            </Box>
+            <Box component="form" onSubmit={handleSaveProfile} sx={{ width: '100%', maxWidth: 540, minWidth: 0 }}>
+              <Stack spacing={2.5} sx={{ width: '100%' }}>
+                <TextField
+                  label="Nome completo"
+                  required
+                  fullWidth
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                />
+                <TextField
+                  label="CPF"
+                  fullWidth
+                  value={formatCPF(user?.cpf || '')}
+                  disabled
+                  helperText="Para corrigir o CPF, entre em contato com o administrador"
+                />
+                <TextField
+                  label="E-mail"
+                  type="email"
+                  required
+                  fullWidth
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                />
+                <TextField
+                  label="WhatsApp"
+                  required
+                  fullWidth
+                  value={whatsapp}
+                  onChange={(e) => setWhatsapp(formatWhatsApp(e.target.value))}
+                  inputProps={{ maxLength: 15, inputMode: 'numeric' }}
+                />
+                <Button
+                  type="submit"
+                  variant="contained"
+                  color="primary"
+                  disabled={savingProfile}
+                  sx={{ borderRadius: 2, alignSelf: 'flex-start', px: 4 }}
+                >
+                  {savingProfile ? <CircularProgress size={20} color="inherit" /> : 'Salvar Alterações'}
+                </Button>
+              </Stack>
+            </Box>
+          </Box>
         )}
 
         {/* ABA 2: ALTERAR SENHA */}
         {tab === 2 && (
-          <Grid container spacing={4}>
-            <Grid item xs={12} md={4}>
+          <Box
+            sx={{
+              display: 'grid',
+              gridTemplateColumns: { xs: '1fr', md: '1fr 2fr' },
+              gap: { xs: 3, md: 4 },
+              width: '100%',
+            }}
+          >
+            <Box sx={{ minWidth: 0 }}>
               <Typography variant="h6" fontWeight={700} gutterBottom>
                 Segurança da Conta
               </Typography>
               <Typography variant="body2" color="text.secondary">
                 Escolha uma senha com pelo menos 6 caracteres para proteger o acesso aos seus comprovantes.
               </Typography>
-            </Grid>
-            <Grid item xs={12} md={8}>
-              <Box component="form" onSubmit={handleSavePassword} maxWidth={540}>
-                <Stack spacing={2.5}>
-                  <PasswordField
-                    label="Senha atual"
-                    required
-                    fullWidth
-                    value={currentPassword}
-                    onChange={(e) => setCurrentPassword(e.target.value)}
-                  />
-                  <PasswordField
-                    label="Nova senha"
-                    required
-                    fullWidth
-                    value={newPassword}
-                    onChange={(e) => setNewPassword(e.target.value)}
-                    helperText="Mínimo de 6 caracteres"
-                  />
-                  <PasswordField
-                    label="Confirmar nova senha"
-                    required
-                    fullWidth
-                    value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
-                  />
-                  <Button
-                    type="submit"
-                    variant="contained"
-                    color="primary"
-                    disabled={savingPass}
-                    sx={{ borderRadius: 2, alignSelf: 'flex-start', px: 4 }}
-                  >
-                    {savingPass ? <CircularProgress size={20} color="inherit" /> : 'Alterar Senha'}
-                  </Button>
-                </Stack>
-              </Box>
-            </Grid>
-          </Grid>
+            </Box>
+            <Box component="form" onSubmit={handleSavePassword} sx={{ width: '100%', maxWidth: 540, minWidth: 0 }}>
+              <Stack spacing={2.5} sx={{ width: '100%' }}>
+                <PasswordField
+                  label="Senha atual"
+                  required
+                  fullWidth
+                  value={currentPassword}
+                  onChange={(e) => setCurrentPassword(e.target.value)}
+                />
+                <PasswordField
+                  label="Nova senha"
+                  required
+                  fullWidth
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  helperText="Mínimo de 6 caracteres"
+                />
+                <PasswordField
+                  label="Confirmar nova senha"
+                  required
+                  fullWidth
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                />
+                <Button
+                  type="submit"
+                  variant="contained"
+                  color="primary"
+                  disabled={savingPass}
+                  sx={{ borderRadius: 2, alignSelf: 'flex-start', px: 4 }}
+                >
+                  {savingPass ? <CircularProgress size={20} color="inherit" /> : 'Alterar Senha'}
+                </Button>
+              </Stack>
+            </Box>
+          </Box>
         )}
       </Stack>
 

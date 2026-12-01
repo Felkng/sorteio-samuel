@@ -194,3 +194,12 @@ export function updateAdminUser(id, payload) {
     body: JSON.stringify(payload),
   });
 }
+
+export function uploadAdminMedia(file) {
+  const formData = new FormData();
+  formData.append('file', file);
+  return request('/api/admin/uploads', {
+    method: 'POST',
+    body: formData,
+  });
+}

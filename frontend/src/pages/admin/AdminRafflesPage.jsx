@@ -8,7 +8,6 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
-  Grid,
   MenuItem,
   Paper,
   Stack,
@@ -21,6 +20,7 @@ import SettingsOutlinedIcon from '@mui/icons-material/SettingsOutlined';
 import { Link as RouterLink } from 'react-router-dom';
 import AdminLayout from '../../components/layout/AdminLayout';
 import StatusBadge from '../../components/common/StatusBadge';
+import MediaUploadField from '../../components/common/MediaUploadField';
 import { createAdminRaffle, getAdminRaffles, updateAdminRaffle } from '../../services/api';
 import { useNotification } from '../../contexts/NotificationContext';
 
@@ -33,7 +33,23 @@ const INITIAL_FORM = {
   range_start: '1',
   range_end: '100',
   status: 'active',
+  media: [],
 };
+
+function parseRaffleMedia(rf) {
+  try {
+    const meta = JSON.parse(rf.metadata_json || '{}');
+    if (Array.isArray(meta.media) && meta.media.length > 0) {
+      return meta.media;
+    }
+  } catch {
+    // ignore invalid json
+  }
+  if (rf.cover_image_url) {
+    return [{ url: rf.cover_image_url, type: 'image' }];
+  }
+  return [];
+}
 
 export default function AdminRafflesPage() {
   const { notifySuccess, notifyError } = useNotification();
@@ -76,6 +92,7 @@ export default function AdminRafflesPage() {
       range_start: String(rf.range_start ?? 1),
       range_end: rf.range_end != null ? String(rf.range_end) : '100',
       status: rf.status || 'active',
+      media: parseRaffleMedia(rf),
     });
     setOpenModal(true);
   };
@@ -92,15 +109,19 @@ export default function AdminRafflesPage() {
       return;
     }
 
+    const firstImage = (form.media || []).find((m) => m.type === 'image')?.url || '';
+    const coverUrl = form.cover_image_url.trim() || firstImage;
+
     const payload = {
       title: form.title.trim(),
       description: form.description.trim(),
-      cover_image_url: form.cover_image_url.trim(),
+      cover_image_url: coverUrl,
       ticket_price: price,
       range_mode: form.range_mode,
       range_start: parseInt(form.range_start || '1', 10),
       range_end: form.range_mode === 'fixed' ? parseInt(form.range_end || '100', 10) : null,
       status: form.status,
+      metadata_json: JSON.stringify({ media: form.media || [] }),
     };
 
     setSaving(true);
@@ -124,7 +145,7 @@ export default function AdminRafflesPage() {
   return (
     <AdminLayout
       title="Gestão de Sorteios"
-      subtitle="Crie novos sorteios (faixa fixa ou ilimitada), edite informações e acesse a operação de vendas físicas e apuração."
+      subtitle="Crie novos sorteios (faixa fixa ou ilimitada), anexe imagens/vídeos do prêmio e acesse a operação de vendas físicas e apuração."
       action={
         <Button
           variant="contained"
@@ -141,75 +162,82 @@ export default function AdminRafflesPage() {
           <CircularProgress />
         </Box>
       ) : (
-        <Grid container spacing={2.5}>
+        <Box
+          sx={{
+            display: 'grid',
+            gridTemplateColumns: { xs: '1fr', md: 'repeat(2, 1fr)' },
+            gap: 2.5,
+            width: '100%',
+          }}
+        >
           {raffles.map((rf) => (
-            <Grid item xs={12} md={6} key={rf.id}>
-              <Paper
-                variant="outlined"
-                sx={{
-                  p: 3,
-                  borderRadius: 2,
-                  height: '100%',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  justifyContent: 'space-between',
-                  gap: 2,
-                }}
-              >
-                <Box>
-                  <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap mb={1.5}>
-                    <StatusBadge status={rf.status} />
-                    <Chip
-                      size="small"
-                      variant="outlined"
-                      label={rf.range_mode === 'unlimited' ? 'Faixa Ilimitada' : `Faixa ${rf.range_start}–${rf.range_end}`}
-                    />
-                    <Chip
-                      size="small"
-                      color="secondary"
-                      label={`R$ ${Number(rf.ticket_price || 1).toFixed(2).replace('.', ',')}`}
-                      sx={{ fontWeight: 700 }}
-                    />
-                  </Stack>
-
-                  <Typography variant="h6" fontWeight={700} gutterBottom>
-                    {rf.title}
-                  </Typography>
-                  <Typography variant="body2" color="text.secondary">
-                    {rf.description || 'Sem descrição.'}
-                  </Typography>
-                  {rf.winner_number != null && (
-                    <Typography variant="body2" color="primary.main" fontWeight={700} sx={{ mt: 1.5 }}>
-                      Vencedor apurado: Número #{rf.winner_number}
-                    </Typography>
-                  )}
-                </Box>
-
-                <Stack direction="row" spacing={1} justifyContent="flex-end">
-                  <Button
+            <Paper
+              key={rf.id}
+              variant="outlined"
+              sx={{
+                p: 3,
+                borderRadius: 2,
+                height: '100%',
+                display: 'flex',
+                flexDirection: 'column',
+                justifyContent: 'space-between',
+                gap: 2,
+                minWidth: 0,
+              }}
+            >
+              <Box>
+                <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap mb={1.5}>
+                  <StatusBadge status={rf.status} />
+                  <Chip
                     size="small"
                     variant="outlined"
-                    startIcon={<EditOutlinedIcon fontSize="small" />}
-                    onClick={() => handleOpenEdit(rf)}
-                    sx={{ borderRadius: 2 }}
-                  >
-                    Editar
-                  </Button>
-                  <Button
+                    label={rf.range_mode === 'unlimited' ? 'Faixa Ilimitada' : `Faixa ${rf.range_start}–${rf.range_end}`}
+                  />
+                  <Chip
                     size="small"
-                    variant="contained"
-                    component={RouterLink}
-                    to={`/admin/sorteios/${rf.id}`}
-                    startIcon={<SettingsOutlinedIcon fontSize="small" />}
-                    sx={{ borderRadius: 2 }}
-                  >
-                    Gerenciar / Venda Física
-                  </Button>
+                    color="secondary"
+                    label={`R$ ${Number(rf.ticket_price || 1).toFixed(2).replace('.', ',')}`}
+                    sx={{ fontWeight: 700 }}
+                  />
                 </Stack>
-              </Paper>
-            </Grid>
+
+                <Typography variant="h6" fontWeight={700} gutterBottom>
+                  {rf.title}
+                </Typography>
+                <Typography variant="body2" color="text.secondary">
+                  {rf.description || 'Sem descrição.'}
+                </Typography>
+                {rf.winner_number != null && (
+                  <Typography variant="body2" color="primary.main" fontWeight={700} sx={{ mt: 1.5 }}>
+                    Vencedor apurado: Número #{rf.winner_number}
+                  </Typography>
+                )}
+              </Box>
+
+              <Stack direction="row" spacing={1} justifyContent="flex-end" flexWrap="wrap" useFlexGap>
+                <Button
+                  size="small"
+                  variant="outlined"
+                  startIcon={<EditOutlinedIcon fontSize="small" />}
+                  onClick={() => handleOpenEdit(rf)}
+                  sx={{ borderRadius: 2 }}
+                >
+                  Editar
+                </Button>
+                <Button
+                  size="small"
+                  variant="contained"
+                  component={RouterLink}
+                  to={`/admin/sorteios/${rf.id}`}
+                  startIcon={<SettingsOutlinedIcon fontSize="small" />}
+                  sx={{ borderRadius: 2 }}
+                >
+                  Gerenciar / Venda Física
+                </Button>
+              </Stack>
+            </Paper>
           ))}
-        </Grid>
+        </Box>
       )}
 
       <Dialog open={openModal} onClose={() => !saving && setOpenModal(false)} maxWidth="sm" fullWidth>
@@ -218,7 +246,7 @@ export default function AdminRafflesPage() {
             {editingId ? 'Editar Sorteio' : 'Novo Sorteio'}
           </DialogTitle>
           <DialogContent>
-            <Stack spacing={2.25} sx={{ mt: 1 }}>
+            <Stack spacing={2.25} sx={{ mt: 1, width: '100%' }}>
               <TextField
                 label="Título do sorteio"
                 required
@@ -234,13 +262,28 @@ export default function AdminRafflesPage() {
                 value={form.description}
                 onChange={(e) => setForm({ ...form, description: e.target.value })}
               />
+
+              <MediaUploadField
+                label="Imagens e Vídeos do Prêmio (arquivo ou Ctrl+V)"
+                value={form.media}
+                onChange={(nextMedia) => setForm({ ...form, media: nextMedia })}
+              />
+
               <TextField
-                label="URL da imagem de capa (opcional)"
+                label="URL da imagem de capa externa (opcional)"
                 fullWidth
                 value={form.cover_image_url}
                 onChange={(e) => setForm({ ...form, cover_image_url: e.target.value })}
               />
-              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+
+              <Box
+                sx={{
+                  display: 'grid',
+                  gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' },
+                  gap: 2,
+                  width: '100%',
+                }}
+              >
                 <TextField
                   label="Preço da cota (R$)"
                   required
@@ -259,7 +302,7 @@ export default function AdminRafflesPage() {
                   <MenuItem value="active">Ativo</MenuItem>
                   <MenuItem value="closed">Encerrado</MenuItem>
                 </TextField>
-              </Stack>
+              </Box>
 
               <TextField
                 select
@@ -274,7 +317,14 @@ export default function AdminRafflesPage() {
               </TextField>
 
               {form.range_mode === 'fixed' && (
-                <Stack direction="row" spacing={2}>
+                <Box
+                  sx={{
+                    display: 'grid',
+                    gridTemplateColumns: '1fr 1fr',
+                    gap: 2,
+                    width: '100%',
+                  }}
+                >
                   <TextField
                     label="Número inicial"
                     type="number"
@@ -289,7 +339,7 @@ export default function AdminRafflesPage() {
                     value={form.range_end}
                     onChange={(e) => setForm({ ...form, range_end: e.target.value })}
                   />
-                </Stack>
+                </Box>
               )}
             </Stack>
           </DialogContent>

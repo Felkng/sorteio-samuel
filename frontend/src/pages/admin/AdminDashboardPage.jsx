@@ -3,7 +3,6 @@ import {
   Box,
   Button,
   CircularProgress,
-  Grid,
   Paper,
   Stack,
   Table,
@@ -103,45 +102,44 @@ export default function AdminDashboardPage() {
           <CircularProgress />
         </Box>
       ) : dashboard ? (
-        <Stack spacing={4}>
-          <Grid container spacing={2.5}>
-            <Grid item xs={12} sm={6} md={3}>
-              <StatCard
-                label="TOTAL ARRECADADO"
-                value={formatBRL(dashboard.total_revenue)}
-                helper={`${dashboard.total_tickets_paid} cotas pagas · ${dashboard.total_tickets_pending} pendentes`}
-                icon={<AttachMoneyIcon />}
-                accent="primary.main"
-              />
-            </Grid>
-            <Grid item xs={12} sm={6} md={3}>
-              <StatCard
-                label="VENDAS PIX ONLINE"
-                value={formatBRL(dashboard.online_revenue)}
-                helper="Confirmadas via checkout automático"
-                icon={<QrCode2Icon />}
-                accent="info.main"
-              />
-            </Grid>
-            <Grid item xs={12} sm={6} md={3}>
-              <StatCard
-                label="VENDAS FÍSICAS"
-                value={formatBRL(dashboard.physical_revenue)}
-                helper="Baixa manual pelo administrador"
-                icon={<StorefrontOutlinedIcon />}
-                accent="warning.main"
-              />
-            </Grid>
-            <Grid item xs={12} sm={6} md={3}>
-              <StatCard
-                label="PARTICIPANTES"
-                value={String(dashboard.total_users || 0)}
-                helper={`${dashboard.active_raffles} ativos · ${dashboard.finished_raffles} encerrados`}
-                icon={<PeopleOutlineIcon />}
-                accent="primary.main"
-              />
-            </Grid>
-          </Grid>
+        <Stack spacing={3.5}>
+          <Box
+            sx={{
+              display: 'grid',
+              gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', md: 'repeat(4, 1fr)' },
+              gap: 2.5,
+              width: '100%',
+            }}
+          >
+            <StatCard
+              label="TOTAL ARRECADADO"
+              value={formatBRL(dashboard.total_revenue)}
+              helper={`${dashboard.total_tickets_paid} cotas pagas · ${dashboard.total_tickets_pending} pendentes`}
+              icon={<AttachMoneyIcon />}
+              accent="primary.main"
+            />
+            <StatCard
+              label="VENDAS PIX ONLINE"
+              value={formatBRL(dashboard.online_revenue)}
+              helper="Confirmadas via checkout automático"
+              icon={<QrCode2Icon />}
+              accent="info.main"
+            />
+            <StatCard
+              label="VENDAS FÍSICAS"
+              value={formatBRL(dashboard.physical_revenue)}
+              helper="Baixa manual pelo administrador"
+              icon={<StorefrontOutlinedIcon />}
+              accent="warning.main"
+            />
+            <StatCard
+              label="PARTICIPANTES"
+              value={String(dashboard.total_users || 0)}
+              helper={`${dashboard.active_raffles} ativos · ${dashboard.finished_raffles} encerrados`}
+              icon={<PeopleOutlineIcon />}
+              accent="primary.main"
+            />
+          </Box>
 
           <Paper variant="outlined" sx={{ borderRadius: 2, overflow: 'hidden' }}>
             <Box sx={{ p: 2.5, borderBottom: '1px solid', borderColor: 'divider' }}>

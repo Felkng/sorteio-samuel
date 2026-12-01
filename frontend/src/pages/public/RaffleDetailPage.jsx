@@ -14,6 +14,8 @@ import {
   DialogTitle,
   Divider,
   Grid,
+  IconButton,
+  InputAdornment,
   Paper,
   Stack,
   TextField,
@@ -27,6 +29,8 @@ import EmojiEventsIcon from '@mui/icons-material/EmojiEvents';
 import HourglassEmptyIcon from '@mui/icons-material/HourglassEmpty';
 import QrCode2Icon from '@mui/icons-material/QrCode2';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
+import SearchIcon from '@mui/icons-material/Search';
+import CloseIcon from '@mui/icons-material/Close';
 import { Link as RouterLink, useNavigate, useParams } from 'react-router-dom';
 import {
   createRaffleOrder,
@@ -59,6 +63,18 @@ export default function RaffleDetailPage() {
   const [selectedNumbers, setSelectedNumbers] = useState([]);
   const [quantity, setQuantity] = useState(5);
   const [submitting, setSubmitting] = useState(false);
+
+  // Busca automática com debounce na grade fixa e lightbox de imagem do prêmio
+  const [numberSearch, setNumberSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [lightboxImage, setLightboxImage] = useState('');
+
+  useEffect(() => {
+    const handle = setTimeout(() => {
+      setDebouncedSearch(numberSearch.replace(/\D/g, '').trim());
+    }, 300);
+    return () => clearTimeout(handle);
+  }, [numberSearch]);
 
   // Modal do QR Code Unificado & Comprovantes
   const [openQrDialog, setOpenQrDialog] = useState(false);
@@ -160,6 +176,28 @@ export default function RaffleDetailPage() {
   const isUnlimited = raffle?.range_mode === 'unlimited';
   const totalFixedNumbers = isUnlimited ? 0 : Math.max(0, rangeEnd - rangeStart + 1);
   const ticketPrice = Number(raffle?.ticket_price || 1);
+
+  const raffleMedia = useMemo(() => {
+    if (!raffle) return [];
+    try {
+      const meta = JSON.parse(raffle.metadata_json || '{}');
+      if (Array.isArray(meta.media) && meta.media.length > 0) {
+        return meta.media;
+      }
+    } catch {
+      // ignore invalid json
+    }
+    return [];
+  }, [raffle]);
+
+  const visibleFixedNumbers = useMemo(() => {
+    if (isUnlimited) return [];
+    const all = Array.from({ length: totalFixedNumbers }, (_, i) => rangeStart + i);
+    if (!debouncedSearch) return all;
+    const exact = all.filter((n) => String(n) === debouncedSearch);
+    const partial = all.filter((n) => String(n) !== debouncedSearch && String(n).includes(debouncedSearch));
+    return [...exact, ...partial];
+  }, [isUnlimited, totalFixedNumbers, rangeStart, debouncedSearch]);
 
   const countPaid = tickets.filter((t) => t.status === 'paid').length;
   const countPending = tickets.filter((t) => t.status === 'pending').length;
@@ -322,6 +360,61 @@ export default function RaffleDetailPage() {
             </Grid>
           )}
         </Grid>
+
+        {/* Galeria de imagens e vídeos do prêmio (anexados pelo Admin) */}
+        {raffleMedia.length > 0 && (
+          <Box sx={{ mt: 3, pt: 3, borderTop: '1px solid', borderColor: 'divider' }}>
+            <Box
+              sx={{
+                display: 'grid',
+                gridTemplateColumns: {
+                  xs: '1fr',
+                  sm: raffleMedia.length === 1 ? 'minmax(0, 480px)' : 'repeat(2, 1fr)',
+                  md: raffleMedia.length === 1 ? 'minmax(0, 520px)' : 'repeat(3, 1fr)',
+                },
+                gap: 2,
+              }}
+            >
+              {raffleMedia.map((item, idx) => (
+                <Paper
+                  key={`${item.url}-${idx}`}
+                  variant="outlined"
+                  sx={{
+                    borderRadius: 2,
+                    overflow: 'hidden',
+                    aspectRatio: '16 / 10',
+                    bgcolor: 'action.hover',
+                    cursor: item.type === 'video' ? 'default' : 'pointer',
+                  }}
+                  onClick={() => item.type !== 'video' && setLightboxImage(item.url)}
+                >
+                  {item.type === 'video' ? (
+                    <Box
+                      component="video"
+                      src={item.url}
+                      controls
+                      sx={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                    />
+                  ) : (
+                    <Box
+                      component="img"
+                      src={item.url}
+                      alt={`${raffle.title} - foto ${idx + 1}`}
+                      sx={{
+                        width: '100%',
+                        height: '100%',
+                        objectFit: 'cover',
+                        display: 'block',
+                        transition: 'transform 0.25s ease',
+                        '&:hover': { transform: 'scale(1.03)' },
+                      }}
+                    />
+                  )}
+                </Paper>
+              ))}
+            </Box>
+          </Box>
+        )}
       </Paper>
 
       {/* Sorteio encerrado / sorteado */}
@@ -410,13 +503,58 @@ export default function RaffleDetailPage() {
           </Stack>
         </Paper>
       ) : (
-        /* Modo Faixa Fixa: Grade com Seleção Múltipla */
+        /* Modo Faixa Fixa: Grade com Seleção Múltipla e Busca Automática (Debounce) */
         <Box>
-          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-            Toque em um ou mais números disponíveis para selecioná-los e pagar tudo em um único QR Code PIX.
-          </Typography>
-          <Grid container spacing={1.5}>
-            {Array.from({ length: totalFixedNumbers }, (_, i) => rangeStart + i).map((num) => {
+          <Stack
+            direction={{ xs: 'column', sm: 'row' }}
+            spacing={2}
+            justifyContent="space-between"
+            alignItems={{ xs: 'stretch', sm: 'center' }}
+            sx={{ mb: 2.5 }}
+          >
+            <Typography variant="body2" color="text.secondary">
+              Toque em um ou mais números disponíveis para selecioná-los e pagar tudo em um único QR Code PIX.
+            </Typography>
+            <TextField
+              size="small"
+              placeholder="Pesquisar número (ex: 42)..."
+              value={numberSearch}
+              onChange={(e) => setNumberSearch(e.target.value)}
+              inputProps={{ inputMode: 'numeric', 'aria-label': 'Pesquisar número' }}
+              sx={{ width: { xs: '100%', sm: 260 }, flexShrink: 0 }}
+              InputProps={{
+                startAdornment: (
+                  <InputAdornment position="start">
+                    <SearchIcon fontSize="small" color="action" />
+                  </InputAdornment>
+                ),
+                endAdornment: numberSearch ? (
+                  <InputAdornment position="end">
+                    <IconButton
+                      size="small"
+                      aria-label="Limpar pesquisa"
+                      onClick={() => {
+                        setNumberSearch('');
+                        setDebouncedSearch('');
+                      }}
+                    >
+                      <CloseIcon fontSize="small" />
+                    </IconButton>
+                  </InputAdornment>
+                ) : null,
+              }}
+            />
+          </Stack>
+
+          {visibleFixedNumbers.length === 0 ? (
+            <Paper variant="outlined" sx={{ p: 4, borderRadius: 2, textAlign: 'center' }}>
+              <Typography variant="body2" color="text.secondary">
+                Nenhum número encontrado para &quot;{debouncedSearch}&quot; na faixa {rangeStart}–{rangeEnd}.
+              </Typography>
+            </Paper>
+          ) : (
+            <Grid container spacing={1.5}>
+              {visibleFixedNumbers.map((num) => {
               const ticket = ticketMap[num];
               const isPaid = ticket?.status === 'paid';
               const isPending = ticket?.status === 'pending';
@@ -482,7 +620,8 @@ export default function RaffleDetailPage() {
                 </Grid>
               );
             })}
-          </Grid>
+            </Grid>
+          )}
         </Box>
       )}
 
@@ -667,6 +806,20 @@ export default function RaffleDetailPage() {
             Fechar
           </Button>
         </DialogActions>
+      </Dialog>
+
+      {/* Lightbox de imagem do prêmio */}
+      <Dialog open={Boolean(lightboxImage)} onClose={() => setLightboxImage('')} maxWidth="md" fullWidth>
+        <DialogContent sx={{ p: 1, bgcolor: '#000', textAlign: 'center' }}>
+          {lightboxImage && (
+            <Box
+              component="img"
+              src={lightboxImage}
+              alt="Visualização ampliada do prêmio"
+              sx={{ maxWidth: '100%', maxHeight: '80vh', objectFit: 'contain', display: 'block', mx: 'auto' }}
+            />
+          )}
+        </DialogContent>
       </Dialog>
     </Container>
   );

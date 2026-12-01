@@ -13,6 +13,8 @@ import {
   DialogTitle,
   Divider,
   Grid,
+  IconButton,
+  InputAdornment,
   MenuItem,
   Paper,
   Radio,
@@ -35,6 +37,8 @@ import EmojiEventsIcon from '@mui/icons-material/EmojiEvents';
 import StorefrontOutlinedIcon from '@mui/icons-material/StorefrontOutlined';
 import BlockOutlinedIcon from '@mui/icons-material/BlockOutlined';
 import CasinoOutlinedIcon from '@mui/icons-material/CasinoOutlined';
+import SearchIcon from '@mui/icons-material/Search';
+import CloseIcon from '@mui/icons-material/Close';
 import { Link as RouterLink, useParams } from 'react-router-dom';
 import AdminLayout from '../../components/layout/AdminLayout';
 import StatusBadge from '../../components/common/StatusBadge';
@@ -67,7 +71,16 @@ export default function AdminRaffleManagePage() {
   // Venda Física state
   const [selectedNumbers, setSelectedNumbers] = useState([]);
   const [quantity, setQuantity] = useState(1);
+  const [numberSearch, setNumberSearch] = useState('');
+  const [debouncedNumberSearch, setDebouncedNumberSearch] = useState('');
   const [buyerMode, setBuyerMode] = useState('new'); // 'new' | 'existing'
+
+  useEffect(() => {
+    const handle = setTimeout(() => {
+      setDebouncedNumberSearch(numberSearch.replace(/\D/g, '').trim());
+    }, 300);
+    return () => clearTimeout(handle);
+  }, [numberSearch]);
   const [selectedUserId, setSelectedUserId] = useState('');
   const [buyerName, setBuyerName] = useState('');
   const [buyerCPF, setBuyerCPF] = useState('');
@@ -330,8 +343,38 @@ export default function AdminRaffleManagePage() {
                           </Stack>
                         ) : (
                           <>
+                            <TextField
+                              size="small"
+                              placeholder="Pesquisar número (ex: 42)..."
+                              value={numberSearch}
+                              onChange={(e) => setNumberSearch(e.target.value)}
+                              inputProps={{ inputMode: 'numeric', 'aria-label': 'Pesquisar número físico' }}
+                              sx={{ mb: 2, width: { xs: '100%', sm: 260 } }}
+                              InputProps={{
+                                startAdornment: (
+                                  <InputAdornment position="start">
+                                    <SearchIcon fontSize="small" color="action" />
+                                  </InputAdornment>
+                                ),
+                                endAdornment: numberSearch ? (
+                                  <InputAdornment position="end">
+                                    <IconButton
+                                      size="small"
+                                      onClick={() => {
+                                        setNumberSearch('');
+                                        setDebouncedNumberSearch('');
+                                      }}
+                                    >
+                                      <CloseIcon fontSize="small" />
+                                    </IconButton>
+                                  </InputAdornment>
+                                ) : null,
+                              }}
+                            />
                             <Grid container spacing={1}>
-                              {Array.from({ length: totalFixed }, (_, i) => rangeStart + i).map((num) => {
+                              {Array.from({ length: totalFixed }, (_, i) => rangeStart + i)
+                                .filter((num) => !debouncedNumberSearch || String(num).includes(debouncedNumberSearch))
+                                .map((num) => {
                                 const existing = ticketMap[num];
                                 const isPaid = existing?.status === 'paid';
                                 const isPending = existing?.status === 'pending';
@@ -421,51 +464,51 @@ export default function AdminRaffleManagePage() {
                             ))}
                           </TextField>
                         ) : (
-                          <Grid container spacing={2} maxWidth={720}>
-                            <Grid item xs={12} sm={6}>
-                              <TextField
-                                label="Nome completo"
-                                required
-                                fullWidth
-                                size="small"
-                                value={buyerName}
-                                onChange={(e) => setBuyerName(e.target.value)}
-                              />
-                            </Grid>
-                            <Grid item xs={12} sm={6}>
-                              <TextField
-                                label="CPF"
-                                required
-                                fullWidth
-                                size="small"
-                                value={buyerCPF}
-                                onChange={(e) => setBuyerCPF(formatCPF(e.target.value))}
-                                inputProps={{ maxLength: 14 }}
-                              />
-                            </Grid>
-                            <Grid item xs={12} sm={6}>
-                              <TextField
-                                label="WhatsApp com DDD"
-                                required
-                                fullWidth
-                                size="small"
-                                value={buyerWhatsApp}
-                                onChange={(e) => setBuyerWhatsApp(formatWhatsApp(e.target.value))}
-                                inputProps={{ maxLength: 15 }}
-                              />
-                            </Grid>
-                            <Grid item xs={12} sm={6}>
-                              <TextField
-                                label="E-mail"
-                                type="email"
-                                required
-                                fullWidth
-                                size="small"
-                                value={buyerEmail}
-                                onChange={(e) => setBuyerEmail(e.target.value)}
-                              />
-                            </Grid>
-                          </Grid>
+                          <Box
+                            sx={{
+                              display: 'grid',
+                              gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' },
+                              gap: 2,
+                              width: '100%',
+                              maxWidth: 720,
+                            }}
+                          >
+                            <TextField
+                              label="Nome completo"
+                              required
+                              fullWidth
+                              size="small"
+                              value={buyerName}
+                              onChange={(e) => setBuyerName(e.target.value)}
+                            />
+                            <TextField
+                              label="CPF"
+                              required
+                              fullWidth
+                              size="small"
+                              value={buyerCPF}
+                              onChange={(e) => setBuyerCPF(formatCPF(e.target.value))}
+                              inputProps={{ maxLength: 14 }}
+                            />
+                            <TextField
+                              label="WhatsApp com DDD"
+                              required
+                              fullWidth
+                              size="small"
+                              value={buyerWhatsApp}
+                              onChange={(e) => setBuyerWhatsApp(formatWhatsApp(e.target.value))}
+                              inputProps={{ maxLength: 15 }}
+                            />
+                            <TextField
+                              label="E-mail"
+                              type="email"
+                              required
+                              fullWidth
+                              size="small"
+                              value={buyerEmail}
+                              onChange={(e) => setBuyerEmail(e.target.value)}
+                            />
+                          </Box>
                         )}
                       </Box>
 
