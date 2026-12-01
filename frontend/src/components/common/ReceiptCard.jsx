@@ -14,6 +14,7 @@ import VerifiedOutlinedIcon from '@mui/icons-material/VerifiedOutlined';
 import { QRCodeSVG } from 'qrcode.react';
 import { useNotification } from '../../contexts/NotificationContext';
 import { formatCPF, formatWhatsApp } from '../../utils/masks';
+import { copyTextToClipboard } from '../../utils/clipboard';
 
 function formatIssuedAt(value) {
   if (!value) return '—';
@@ -36,10 +37,10 @@ export default function ReceiptCard({ receipt, compact = false }) {
   if (!receipt) return null;
 
   const handleCopyHash = async () => {
-    try {
-      await navigator.clipboard.writeText(receipt.auth_hash);
+    const ok = await copyTextToClipboard(receipt.auth_hash);
+    if (ok) {
       notifySuccess('Código de autenticidade copiado!');
-    } catch {
+    } else {
       notifyError('Não foi possível copiar o código.');
     }
   };

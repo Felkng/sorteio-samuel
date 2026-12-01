@@ -45,6 +45,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { useNotification } from '../../contexts/NotificationContext';
 import StatusBadge from '../../components/common/StatusBadge';
 import ReceiptCard from '../../components/common/ReceiptCard';
+import { copyTextToClipboard } from '../../utils/clipboard';
 import { BRAND_COLORS } from '../../theme/theme';
 
 function formatBRL(value) {
@@ -278,10 +279,14 @@ export default function RaffleDetailPage() {
     }
   };
 
-  const copyToClipboard = (text) => {
+  const copyToClipboard = async (text) => {
     if (!text) return;
-    navigator.clipboard.writeText(text);
-    notifySuccess('Código PIX Copia e Cola copiado com sucesso!');
+    const ok = await copyTextToClipboard(text);
+    if (ok) {
+      notifySuccess('Código PIX Copia e Cola copiado com sucesso!');
+    } else {
+      notifyError('Não foi possível copiar o código PIX.');
+    }
   };
 
   if (loading) {
