@@ -14,7 +14,7 @@ import ArrowForwardIcon from '@mui/icons-material/ArrowForward';
 import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined';
 import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined';
 import PersonOutlineIcon from '@mui/icons-material/PersonOutline';
-import QrCodeScannerIcon from '@mui/icons-material/QrCodeScanner';
+import AdminPanelSettingsOutlinedIcon from '@mui/icons-material/AdminPanelSettingsOutlined';
 import { Link as RouterLink, useLocation } from 'react-router-dom';
 import { useThemeMode } from '../../contexts/ThemeModeContext';
 import { useAuth } from '../../contexts/AuthContext';
@@ -98,17 +98,17 @@ export default function PublicLayout({ children }) {
               {isAuthenticated && user?.role === 'admin' && (
                 <Button
                   component={RouterLink}
-                  to="/admin/validar"
+                  to="/admin"
                   color="inherit"
-                  startIcon={<QrCodeScannerIcon fontSize="small" />}
+                  startIcon={<AdminPanelSettingsOutlinedIcon fontSize="small" />}
                   sx={{
-                    color: location.pathname === '/admin/validar' ? 'primary.main' : 'text.secondary',
-                    fontWeight: location.pathname === '/admin/validar' ? 600 : 500,
+                    color: location.pathname.startsWith('/admin') ? 'primary.main' : 'text.secondary',
+                    fontWeight: location.pathname.startsWith('/admin') ? 600 : 500,
                     px: 1.25,
                     '&:hover': { backgroundColor: 'action.hover', color: 'text.primary' },
                   }}
                 >
-                  Validar
+                  Admin
                 </Button>
               )}
 

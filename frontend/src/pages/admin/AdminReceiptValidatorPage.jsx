@@ -4,7 +4,6 @@ import {
   Button,
   Chip,
   CircularProgress,
-  Container,
   Divider,
   Paper,
   Stack,
@@ -16,13 +15,11 @@ import StopCircleOutlinedIcon from '@mui/icons-material/StopCircleOutlined';
 import VerifiedUserOutlinedIcon from '@mui/icons-material/VerifiedUserOutlined';
 import GppBadOutlinedIcon from '@mui/icons-material/GppBadOutlined';
 import SearchIcon from '@mui/icons-material/Search';
-import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
-import { Link as RouterLink, Navigate } from 'react-router-dom';
-import { useAuth } from '../../contexts/AuthContext';
 import { useNotification } from '../../contexts/NotificationContext';
 import { validateAdminReceipt } from '../../services/api';
 import { formatCPF, formatWhatsApp } from '../../utils/masks';
 import QrScanner from '../../components/common/QrScanner';
+import AdminLayout from '../../components/layout/AdminLayout';
 
 function formatDateTime(value) {
   if (!value) return '—';
@@ -40,7 +37,6 @@ function formatDateTime(value) {
 }
 
 export default function AdminReceiptValidatorPage() {
-  const { user, isAuthenticated, loading: authLoading } = useAuth();
   const { notifyError, notifySuccess } = useNotification();
 
   const [cameraActive, setCameraActive] = useState(false);
@@ -88,55 +84,20 @@ export default function AdminReceiptValidatorPage() {
     runValidation(hashInput);
   };
 
-  if (authLoading) {
-    return (
-      <Container maxWidth="md" sx={{ py: 10, textAlign: 'center' }}>
-        <CircularProgress />
-      </Container>
-    );
-  }
-
-  if (!isAuthenticated) {
-    return <Navigate to="/login" state={{ from: '/admin/validar' }} replace />;
-  }
-
-  if (user?.role !== 'admin') {
-    return (
-      <Container maxWidth="sm" sx={{ py: 10 }}>
-        <Paper variant="outlined" sx={{ p: 4, borderRadius: 4, textAlign: 'center' }}>
-          <LockOutlinedIcon color="error" sx={{ fontSize: 44, mb: 1.5 }} />
-          <Typography variant="h5" fontWeight={700} gutterBottom>
-            Acesso restrito
-          </Typography>
-          <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
-            A validação de comprovantes por câmera e hash SHA-256 é exclusiva para administradores.
-          </Typography>
-          <Button component={RouterLink} to="/sorteios" variant="contained">
-            Voltar aos Sorteios
-          </Button>
-        </Paper>
-      </Container>
-    );
-  }
-
   return (
-    <Container maxWidth="md" sx={{ py: { xs: 4, md: 6 } }}>
-      <Stack spacing={4}>
-        <Box>
-          <Typography variant="overline" color="primary" fontWeight={700}>
-            Painel Administrativo · Antifraude
-          </Typography>
-          <Typography variant="h4" fontWeight={700} sx={{ mt: 0.5 }}>
-            Validador de Comprovantes
-          </Typography>
-          <Typography variant="body1" color="text.secondary" sx={{ mt: 1 }}>
-            Aponte a câmera para o QR Code do comprovante ou cole a assinatura HMAC-SHA256 para conferir a autenticidade em tempo real.
-          </Typography>
-        </Box>
-
+    <AdminLayout
+      title="Validador de Comprovantes"
+      subtitle="Aponte a câmera para o QR Code do comprovante ou cole a assinatura HMAC-SHA256 para conferir a autenticidade em tempo real."
+    >
+      <Stack spacing={3} maxWidth={780}>
         <Paper variant="outlined" sx={{ p: { xs: 2.5, sm: 3.5 }, borderRadius: 4 }}>
           <Stack spacing={3}>
-            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} alignItems={{ sm: 'center' }} justifyContent="space-between">
+            <Stack
+              direction={{ xs: 'column', sm: 'row' }}
+              spacing={1.5}
+              alignItems={{ sm: 'center' }}
+              justifyContent="space-between"
+            >
               <Box>
                 <Typography variant="subtitle1" fontWeight={700}>
                   Leitor por Câmera (QR Code)
@@ -254,6 +215,6 @@ export default function AdminReceiptValidatorPage() {
           </Paper>
         )}
       </Stack>
-    </Container>
+    </AdminLayout>
   );
 }

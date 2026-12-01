@@ -130,3 +130,59 @@ export function getOrderStatus(orderId) {
 export function validateAdminReceipt(hash) {
   return request(`/api/admin/receipts/validate/${encodeURIComponent(hash)}`);
 }
+
+// Fase 4 — Painel Admin: Dashboard, Sorteios, Venda Física e Apuração
+export function getAdminDashboard() {
+  return request('/api/admin/dashboard');
+}
+
+export function getAdminRaffles() {
+  return request('/api/admin/raffles');
+}
+
+export function createAdminRaffle(payload) {
+  return request('/api/admin/raffles', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function updateAdminRaffle(id, payload) {
+  return request(`/api/admin/raffles/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function getAdminRaffleParticipants(id) {
+  return request(`/api/admin/raffles/${encodeURIComponent(id)}/participants`);
+}
+
+export function createAdminPhysicalSale(id, payload) {
+  return request(`/api/admin/raffles/${encodeURIComponent(id)}/physical-sale`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function closeAdminRaffle(id) {
+  return request(`/api/admin/raffles/${encodeURIComponent(id)}/close`, {
+    method: 'POST',
+  });
+}
+
+export function drawAdminRaffle(id, payload) {
+  return request(`/api/admin/raffles/${encodeURIComponent(id)}/draw`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function getAdminUsers(query = '') {
+  const qs = query ? `?q=${encodeURIComponent(query)}` : '';
+  return request(`/api/admin/users${qs}`);
+}
