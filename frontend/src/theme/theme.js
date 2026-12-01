@@ -58,12 +58,13 @@ export function createAppTheme(mode = 'light') {
       body1: { lineHeight: 1.75 },
     },
     shape: {
-      borderRadius: 12,
+      borderRadius: 4,
     },
     components: {
       MuiButton: {
         styleOverrides: {
           root: {
+            borderRadius: 8,
             textTransform: 'none',
             fontWeight: 600,
             boxShadow: 'none',
@@ -76,7 +77,7 @@ export function createAppTheme(mode = 'light') {
       MuiCard: {
         styleOverrides: {
           root: {
-            borderRadius: 16,
+            borderRadius: 8,
             backgroundImage: 'none',
           },
         },
@@ -85,6 +86,27 @@ export function createAppTheme(mode = 'light') {
         styleOverrides: {
           root: {
             backgroundImage: 'none',
+          },
+        },
+      },
+      MuiDialog: {
+        styleOverrides: {
+          paper: {
+            borderRadius: 10,
+          },
+        },
+      },
+      MuiOutlinedInput: {
+        styleOverrides: {
+          root: {
+            borderRadius: 8,
+          },
+        },
+      },
+      MuiChip: {
+        styleOverrides: {
+          root: {
+            borderRadius: 6,
           },
         },
       },

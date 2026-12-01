@@ -42,7 +42,7 @@ export default function AdminLayout({ title, subtitle, action, children }) {
   if (user?.role !== 'admin') {
     return (
       <Container maxWidth="sm" sx={{ py: 10 }}>
-        <Paper variant="outlined" sx={{ p: 4, borderRadius: 4, textAlign: 'center' }}>
+        <Paper variant="outlined" sx={{ p: 4, borderRadius: 2, textAlign: 'center' }}>
           <LockOutlinedIcon color="error" sx={{ fontSize: 44, mb: 1.5 }} />
           <Typography variant="h5" fontWeight={700} gutterBottom>
             Acesso restrito
@@ -50,7 +50,7 @@ export default function AdminLayout({ title, subtitle, action, children }) {
           <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
             Esta área é exclusiva para administradores da plataforma.
           </Typography>
-          <Button component={RouterLink} to="/sorteios" variant="contained" sx={{ borderRadius: 9999 }}>
+          <Button component={RouterLink} to="/sorteios" variant="contained" sx={{ borderRadius: 2 }}>
             Voltar aos Sorteios
           </Button>
         </Paper>
@@ -83,7 +83,7 @@ export default function AdminLayout({ title, subtitle, action, children }) {
                   color={isActive ? 'primary' : 'inherit'}
                   startIcon={item.icon}
                   sx={{
-                    borderRadius: 9999,
+                    borderRadius: 2,
                     px: 2.25,
                     color: isActive ? undefined : 'text.secondary',
                     fontWeight: isActive ? 700 : 500,

@@ -90,7 +90,7 @@ export default function AdminReceiptValidatorPage() {
       subtitle="Aponte a câmera para o QR Code do comprovante ou cole a assinatura HMAC-SHA256 para conferir a autenticidade em tempo real."
     >
       <Stack spacing={3} maxWidth={780}>
-        <Paper variant="outlined" sx={{ p: { xs: 2.5, sm: 3.5 }, borderRadius: 4 }}>
+        <Paper variant="outlined" sx={{ p: { xs: 2.5, sm: 3.5 }, borderRadius: 2 }}>
           <Stack spacing={3}>
             <Stack
               direction={{ xs: 'column', sm: 'row' }}
@@ -111,7 +111,7 @@ export default function AdminReceiptValidatorPage() {
                 color={cameraActive ? 'error' : 'primary'}
                 startIcon={cameraActive ? <StopCircleOutlinedIcon /> : <QrCodeScannerIcon />}
                 onClick={() => setCameraActive((prev) => !prev)}
-                sx={{ borderRadius: 9999, px: 3 }}
+                sx={{ borderRadius: 2, px: 3 }}
               >
                 {cameraActive ? 'Parar Câmera' : 'Ativar Câmera'}
               </Button>
@@ -136,7 +136,7 @@ export default function AdminReceiptValidatorPage() {
                   variant="contained"
                   disabled={validating}
                   startIcon={validating ? <CircularProgress size={16} color="inherit" /> : <SearchIcon />}
-                  sx={{ minWidth: 160, borderRadius: 9999 }}
+                  sx={{ minWidth: 160, borderRadius: 2 }}
                 >
                   {validating ? 'Validando...' : 'Validar'}
                 </Button>
@@ -150,7 +150,7 @@ export default function AdminReceiptValidatorPage() {
             variant="outlined"
             sx={{
               p: { xs: 2.5, sm: 3.5 },
-              borderRadius: 4,
+              borderRadius: 2,
               borderWidth: 2,
               borderColor: result.valid ? 'primary.main' : 'error.main',
             }}

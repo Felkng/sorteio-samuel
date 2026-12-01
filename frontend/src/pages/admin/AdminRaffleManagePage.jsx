@@ -253,7 +253,7 @@ export default function AdminRaffleManagePage() {
           component={RouterLink}
           to="/admin/sorteios"
           startIcon={<ArrowBackIcon />}
-          sx={{ borderRadius: 9999 }}
+          sx={{ borderRadius: 2 }}
         >
           Voltar aos Sorteios
         </Button>
@@ -288,7 +288,7 @@ export default function AdminRaffleManagePage() {
             />
           </Stack>
 
-          <Paper variant="outlined" sx={{ borderRadius: 3.5, overflow: 'hidden' }}>
+          <Paper variant="outlined" sx={{ borderRadius: 2, overflow: 'hidden' }}>
             <Tabs
               value={tab}
               onChange={(_, v) => setTab(v)}
@@ -476,7 +476,7 @@ export default function AdminRaffleManagePage() {
                           size="large"
                           disabled={submittingSale}
                           startIcon={submittingSale ? <CircularProgress size={18} color="inherit" /> : <StorefrontOutlinedIcon />}
-                          sx={{ borderRadius: 9999, px: 4 }}
+                          sx={{ borderRadius: 2, px: 4 }}
                         >
                           {submittingSale ? 'Registrando...' : 'Registrar Venda Física e Emitir Comprovantes'}
                         </Button>
@@ -566,7 +566,7 @@ export default function AdminRaffleManagePage() {
                       variant="outlined"
                       sx={{
                         p: 4,
-                        borderRadius: 3.5,
+                        borderRadius: 2,
                         borderWidth: 2,
                         borderColor: 'primary.main',
                         textAlign: 'center',
@@ -615,7 +615,7 @@ export default function AdminRaffleManagePage() {
                               disabled={closing}
                               startIcon={<BlockOutlinedIcon />}
                               onClick={handleCloseRaffle}
-                              sx={{ borderRadius: 9999 }}
+                              sx={{ borderRadius: 2 }}
                             >
                               {closing ? 'Encerrando...' : 'Encerrar Sorteio'}
                             </Button>
@@ -671,7 +671,7 @@ export default function AdminRaffleManagePage() {
                             size="large"
                             disabled={drawing}
                             startIcon={drawing ? <CircularProgress size={18} color="inherit" /> : <CasinoOutlinedIcon />}
-                            sx={{ borderRadius: 9999, alignSelf: 'flex-start', px: 4 }}
+                            sx={{ borderRadius: 2, alignSelf: 'flex-start', px: 4 }}
                           >
                             {drawing ? 'Apurando...' : 'Confirmar Apuração'}
                           </Button>
@@ -707,7 +707,7 @@ export default function AdminRaffleManagePage() {
           </Stack>
         </DialogContent>
         <DialogActions sx={{ p: 2 }}>
-          <Button onClick={() => setIssuedReceipts([])} variant="contained" sx={{ borderRadius: 9999 }}>
+          <Button onClick={() => setIssuedReceipts([])} variant="contained" sx={{ borderRadius: 2 }}>
             Fechar
           </Button>
         </DialogActions>

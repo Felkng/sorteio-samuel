@@ -351,7 +351,7 @@ export default function RaffleDetailPage() {
         /* Modo Faixa Ilimitada: Seletor de Quantidade */
         <Paper
           elevation={0}
-          sx={{ p: { xs: 3, md: 4 }, borderRadius: 4, border: '1px solid', borderColor: 'divider', maxWidth: 600, mx: 'auto' }}
+          sx={{ p: { xs: 3, md: 4 }, borderRadius: 2, border: '1px solid', borderColor: 'divider', maxWidth: 600, mx: 'auto' }}
         >
           <Stack spacing={3}>
             <Box>
@@ -369,7 +369,7 @@ export default function RaffleDetailPage() {
                   key={preset}
                   variant={Number(quantity) === preset ? 'contained' : 'outlined'}
                   onClick={() => setQuantity(preset)}
-                  sx={{ borderRadius: 9999, minWidth: 72 }}
+                  sx={{ borderRadius: 2, minWidth: 72 }}
                 >
                   +{preset}
                 </Button>
@@ -402,7 +402,7 @@ export default function RaffleDetailPage() {
                 disabled={submitting}
                 onClick={handleCheckout}
                 startIcon={submitting ? <CircularProgress size={18} color="inherit" /> : <QrCode2Icon />}
-                sx={{ borderRadius: 9999, px: 3.5 }}
+                sx={{ borderRadius: 2, px: 3.5 }}
               >
                 {submitting ? 'Gerando PIX...' : 'Gerar PIX Unificado'}
               </Button>
@@ -504,7 +504,7 @@ export default function RaffleDetailPage() {
               elevation={8}
               sx={{
                 p: 2,
-                borderRadius: 4,
+                borderRadius: 2,
                 border: '1px solid',
                 borderColor: 'primary.main',
                 bgcolor: 'background.paper',
@@ -556,7 +556,7 @@ export default function RaffleDetailPage() {
                     disabled={submitting}
                     onClick={handleCheckout}
                     startIcon={submitting ? <CircularProgress size={18} color="inherit" /> : <QrCode2Icon />}
-                    sx={{ borderRadius: 9999, px: 3 }}
+                    sx={{ borderRadius: 2, px: 3 }}
                   >
                     {submitting ? 'Gerando PIX...' : `Gerar PIX Unificado (${formatBRL(selectedTotal)})`}
                   </Button>

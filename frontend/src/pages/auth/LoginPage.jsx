@@ -76,7 +76,7 @@ export default function LoginPage() {
 
   return (
     <Container maxWidth="xs" sx={{ mt: { xs: 5, md: 8 } }}>
-      <Paper elevation={0} sx={{ p: 4, borderRadius: 4, border: '1px solid', borderColor: 'divider' }}>
+      <Paper elevation={0} sx={{ p: 4, borderRadius: 2, border: '1px solid', borderColor: 'divider' }}>
         <Typography variant="h4" component="h1" gutterBottom>
           Entrar
         </Typography>
@@ -118,7 +118,7 @@ export default function LoginPage() {
               color="primary"
               size="large"
               disabled={submitting}
-              sx={{ borderRadius: 9999, py: 1.3 }}
+              sx={{ borderRadius: 2, py: 1.3 }}
             >
               {submitting ? <CircularProgress size={22} color="inherit" /> : 'Entrar'}
             </Button>

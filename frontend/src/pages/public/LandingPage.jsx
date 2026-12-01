@@ -118,7 +118,7 @@ export default function LandingPage() {
             px: 2,
             py: 0.75,
             mb: 3,
-            borderRadius: 9999,
+            borderRadius: 2,
             border: '1px solid',
             borderColor: 'divider',
             bgcolor: 'background.paper',
@@ -164,7 +164,7 @@ export default function LandingPage() {
                 bottom: 4,
                 height: 8,
                 bgcolor: 'rgba(117, 184, 128, 0.24)',
-                borderRadius: 4,
+                borderRadius: 2,
                 zIndex: -1,
               },
             }}
@@ -203,7 +203,7 @@ export default function LandingPage() {
             size="large"
             endIcon={<ArrowForwardIcon />}
             sx={{
-              borderRadius: 9999,
+              borderRadius: 2,
               px: 4,
               py: 1.4,
               fontSize: '1rem',
@@ -264,7 +264,7 @@ export default function LandingPage() {
             sx={{
               mt: 9,
               p: { xs: 4, md: 6 },
-              borderRadius: 4,
+              borderRadius: 2,
               bgcolor: (t) => (t.palette.mode === 'dark' ? 'background.paper' : '#f9fafb'),
               border: '1px solid',
               borderColor: 'divider',
@@ -285,7 +285,7 @@ export default function LandingPage() {
               size="large"
               endIcon={<ArrowForwardIcon />}
               sx={{
-                borderRadius: 9999,
+                borderRadius: 2,
                 px: 4,
                 py: 1.3,
               }}

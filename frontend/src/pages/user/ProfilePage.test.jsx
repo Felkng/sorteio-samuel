@@ -10,7 +10,7 @@ import ProfilePage from './ProfilePage';
 import * as api from '../../services/api';
 
 describe('ProfilePage (/perfil)', () => {
-  it('exibe dados do usuário logado, participações e abre modal de comprovante com SHA', async () => {
+  it('abre direto em Minhas Participações com comprovantes e permite editar Meus Dados na segunda aba', async () => {
     const user = userEvent.setup();
     vi.spyOn(api, 'getMe').mockResolvedValueOnce({
       user: {
@@ -52,18 +52,26 @@ describe('ProfilePage (/perfil)', () => {
       </ThemeModeProvider>
     );
 
+    // Já abre diretamente nas participações e comprovantes (aba padrão)
     await waitFor(() => {
-      expect(screen.getByDisplayValue('Carlos Mendes')).toBeInTheDocument();
+      expect(screen.getByText('1º Sorteio Solidário')).toBeInTheDocument();
+      expect(screen.getByText('Bilhete #22')).toBeInTheDocument();
+      expect(screen.getByText('Bilhete #15')).toBeInTheDocument();
     });
-
-    await user.click(screen.getByRole('tab', { name: /Minhas Participações/i }));
-    expect(screen.getByText('Bilhete #15')).toBeInTheDocument();
-    expect(screen.getByText(/Bilhete #22/i)).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /Ver Comprovante/i }));
     await waitFor(() => {
       expect(screen.getByText('Comprovante Oficial')).toBeInTheDocument();
       expect(screen.getByText('abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890')).toBeInTheDocument();
     });
+
+    await user.click(screen.getByRole('button', { name: /Fechar/i }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+
+    // Alterna para Meus Dados e confere formulário preenchido
+    await user.click(screen.getByRole('tab', { name: /Meus Dados/i }));
+    expect(screen.getByDisplayValue('Carlos Mendes')).toBeInTheDocument();
   });
 });

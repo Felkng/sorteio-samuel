@@ -158,14 +158,14 @@ export default function AdminUsersPage() {
               type="submit"
               variant="contained"
               startIcon={<SearchIcon />}
-              sx={{ borderRadius: 9999, px: 3 }}
+              sx={{ borderRadius: 2, px: 3 }}
             >
               Buscar
             </Button>
           </Stack>
         </Box>
 
-        <Paper variant="outlined" sx={{ borderRadius: 3.5, overflow: 'hidden' }}>
+        <Paper variant="outlined" sx={{ borderRadius: 2, overflow: 'hidden' }}>
           {loading ? (
             <Box display="flex" justifyContent="center" py={6}>
               <CircularProgress />
@@ -236,7 +236,7 @@ export default function AdminUsersPage() {
                               variant="outlined"
                               startIcon={<EditOutlinedIcon fontSize="small" />}
                               onClick={() => handleOpenEdit(u)}
-                              sx={{ borderRadius: 9999 }}
+                              sx={{ borderRadius: 2 }}
                             >
                               Editar
                             </Button>
@@ -323,7 +323,7 @@ export default function AdminUsersPage() {
             <Button onClick={handleCloseEdit} disabled={saving}>
               Cancelar
             </Button>
-            <Button type="submit" variant="contained" disabled={saving} sx={{ borderRadius: 9999, px: 3 }}>
+            <Button type="submit" variant="contained" disabled={saving} sx={{ borderRadius: 2, px: 3 }}>
               {saving ? 'Salvando...' : 'Salvar Alterações'}
             </Button>
           </DialogActions>

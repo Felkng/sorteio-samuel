@@ -1,14 +1,16 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
-  Alert,
   Box,
   Button,
+  Chip,
   CircularProgress,
   Container,
   Dialog,
   DialogActions,
   DialogContent,
   DialogTitle,
+  Divider,
+  Grid,
   Paper,
   Stack,
   Tab,
@@ -17,7 +19,10 @@ import {
   Typography,
 } from '@mui/material';
 import QrCode2Icon from '@mui/icons-material/QrCode2';
-import { Navigate } from 'react-router-dom';
+import ConfirmationNumberOutlinedIcon from '@mui/icons-material/ConfirmationNumberOutlined';
+import ArrowForwardIcon from '@mui/icons-material/ArrowForward';
+import LogoutIcon from '@mui/icons-material/Logout';
+import { Link as RouterLink, Navigate } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
 import { useNotification } from '../../contexts/NotificationContext';
 import { getMe, updatePassword, updateProfile } from '../../services/api';
@@ -29,6 +34,8 @@ import { formatCPF, formatWhatsApp, isValidEmail, isValidWhatsApp } from '../../
 export default function ProfilePage() {
   const { user, isAuthenticated, setUser, logout } = useAuth();
   const { notifySuccess, notifyError } = useNotification();
+
+  // Aba 0 (padrão): Meus Sorteios e Comprovantes
   const [tab, setTab] = useState(0);
   const [tickets, setTickets] = useState([]);
   const [receipts, setReceipts] = useState([]);
@@ -71,8 +78,31 @@ export default function ProfilePage() {
     };
   }, [isAuthenticated, setUser]);
 
+  // Agrupa comprovantes por sorteio para visualização clara
+  const groupedRaffles = useMemo(() => {
+    const groups = new Map();
+    receipts.forEach((rc) => {
+      const key = rc.raffle_id || 'outros';
+      if (!groups.has(key)) {
+        groups.set(key, {
+          raffle_id: rc.raffle_id,
+          raffle_title: rc.raffle_title || 'Sorteio Solidário',
+          items: [],
+        });
+      }
+      groups.get(key).items.push(rc);
+    });
+    return Array.from(groups.values());
+  }, [receipts]);
+
   if (!isAuthenticated) {
-    return <Navigate to="/login" state={{ from: '/perfil', notice: 'Entre na sua conta para acessar seu perfil.' }} replace />;
+    return (
+      <Navigate
+        to="/login"
+        state={{ from: '/perfil', notice: 'Entre na sua conta para acessar seu perfil.' }}
+        replace
+      />
+    );
   }
 
   const handleSaveProfile = async (e) => {
@@ -117,137 +147,309 @@ export default function ProfilePage() {
     }
   };
 
+  const totalParticipations = receipts.length + tickets.length;
+
   return (
-    <Container maxWidth="md" sx={{ mt: 5 }}>
-      <Stack direction="row" justifyContent="space-between" alignItems="center" mb={3}>
-        <Box>
-          <Typography variant="h4" component="h1">
-            Meu Perfil
-          </Typography>
-          <Typography variant="body2" color="text.secondary">
-            Gerencie seus dados pessoais, senha e acompanhe suas participações.
-          </Typography>
+    <Container maxWidth="lg" sx={{ py: { xs: 4, md: 5 } }}>
+      <Stack spacing={4}>
+        {/* Cabeçalho de página inteira (não modal) */}
+        <Stack
+          direction={{ xs: 'column', sm: 'row' }}
+          justifyContent="space-between"
+          alignItems={{ xs: 'flex-start', sm: 'center' }}
+          spacing={2}
+        >
+          <Box>
+            <Typography variant="h4" component="h1" fontWeight={700}>
+              {user?.name || 'Meu Perfil'}
+            </Typography>
+            <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+              {user?.email} · {totalParticipations}{' '}
+              {totalParticipations === 1 ? 'bilhete registrado' : 'bilhetes registrados'}
+            </Typography>
+          </Box>
+          <Button
+            variant="outlined"
+            color="error"
+            startIcon={<LogoutIcon fontSize="small" />}
+            onClick={logout}
+            sx={{ borderRadius: 2 }}
+          >
+            Sair
+          </Button>
+        </Stack>
+
+        {/* Navegação em abas diretamente sobre a página */}
+        <Box sx={{ borderBottom: '1px solid', borderColor: 'divider' }}>
+          <Tabs
+            value={tab}
+            onChange={(_, v) => setTab(v)}
+            variant="scrollable"
+            scrollButtons="auto"
+            allowScrollButtonsMobile
+          >
+            <Tab label={`Minhas Participações (${totalParticipations})`} />
+            <Tab label="Meus Dados" />
+            <Tab label="Alterar Senha" />
+          </Tabs>
         </Box>
-        <Button variant="outlined" color="error" onClick={logout} sx={{ borderRadius: 9999 }}>
-          Sair
-        </Button>
-      </Stack>
 
-      <Paper elevation={0} sx={{ borderRadius: 4, border: '1px solid', borderColor: 'divider', overflow: 'hidden' }}>
-        <Tabs value={tab} onChange={(_, v) => setTab(v)} sx={{ borderBottom: '1px solid', borderColor: 'divider', px: 2 }}>
-          <Tab label="Meus Dados" />
-          <Tab label="Alterar Senha" />
-          <Tab label={`Minhas Participações (${receipts.length + tickets.length})`} />
-        </Tabs>
-
-        <Box sx={{ p: { xs: 3, md: 4 } }}>
-          {tab === 0 && (
-            <Box component="form" onSubmit={handleSaveProfile} maxWidth={460}>
-              <Stack spacing={2.5}>
-                <TextField label="Nome completo" required fullWidth value={name} onChange={(e) => setName(e.target.value)} />
-                <TextField label="CPF" fullWidth value={formatCPF(user?.cpf || '')} disabled helperText="O CPF não pode ser alterado" />
-                <TextField label="E-mail" type="email" required fullWidth value={email} onChange={(e) => setEmail(e.target.value)} />
-                <TextField
-                  label="WhatsApp"
-                  required
-                  fullWidth
-                  value={whatsapp}
-                  onChange={(e) => setWhatsapp(formatWhatsApp(e.target.value))}
-                  inputProps={{ maxLength: 15, inputMode: 'numeric' }}
-                />
-                <Button type="submit" variant="contained" color="primary" disabled={savingProfile} sx={{ borderRadius: 9999, alignSelf: 'flex-start', px: 4 }}>
-                  {savingProfile ? <CircularProgress size={20} color="inherit" /> : 'Salvar Alterações'}
+        {/* ABA 0 (PADRÃO): SORTEIOS E COMPROVANTES */}
+        {tab === 0 && (
+          <Box>
+            {loading ? (
+              <Box display="flex" justifyContent="center" py={6}>
+                <CircularProgress color="primary" />
+              </Box>
+            ) : totalParticipations === 0 ? (
+              <Paper
+                variant="outlined"
+                sx={{
+                  p: { xs: 4, md: 6 },
+                  borderRadius: 2,
+                  textAlign: 'center',
+                }}
+              >
+                <ConfirmationNumberOutlinedIcon sx={{ fontSize: 44, color: 'text.secondary', mb: 1.5 }} />
+                <Typography variant="h6" fontWeight={700} gutterBottom>
+                  Você ainda não participa de nenhum sorteio
+                </Typography>
+                <Typography variant="body2" color="text.secondary" sx={{ mb: 3, maxWidth: 420, mx: 'auto' }}>
+                  Escolha seus números da sorte nos sorteios ativos e acompanhe seus comprovantes oficiais aqui.
+                </Typography>
+                <Button
+                  component={RouterLink}
+                  to="/sorteios"
+                  variant="contained"
+                  endIcon={<ArrowForwardIcon />}
+                  sx={{ borderRadius: 2 }}
+                >
+                  Ver Sorteios Ativos
                 </Button>
-              </Stack>
-            </Box>
-          )}
-
-          {tab === 1 && (
-            <Box component="form" onSubmit={handleSavePassword} maxWidth={460}>
-              <Stack spacing={2.5}>
-                <PasswordField label="Senha atual" required fullWidth value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} />
-                <PasswordField label="Nova senha" required fullWidth value={newPassword} onChange={(e) => setNewPassword(e.target.value)} helperText="Mínimo de 6 caracteres" />
-                <PasswordField label="Confirmar nova senha" required fullWidth value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} />
-                <Button type="submit" variant="contained" color="primary" disabled={savingPass} sx={{ borderRadius: 9999, alignSelf: 'flex-start', px: 4 }}>
-                  {savingPass ? <CircularProgress size={20} color="inherit" /> : 'Alterar Senha'}
-                </Button>
-              </Stack>
-            </Box>
-          )}
-
-          {tab === 2 && (
-            <Box>
-              {loading ? (
-                <Box display="flex" justifyContent="center" py={4}>
-                  <CircularProgress color="primary" />
-                </Box>
-              ) : receipts.length === 0 && tickets.length === 0 ? (
-                <Alert severity="info">
-                  Você ainda não possui rifas reservadas ou pagas. Participe em /sorteios!
-                </Alert>
-              ) : (
-                <Stack spacing={1.5}>
-                  {receipts.map((rc) => (
-                    <Paper
-                      key={rc.id}
-                      variant="outlined"
-                      sx={{
-                        p: 2,
-                        borderRadius: 2.5,
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'center',
-                        flexWrap: 'wrap',
-                        gap: 1.5,
-                      }}
+              </Paper>
+            ) : (
+              <Stack spacing={4}>
+                {groupedRaffles.map((group) => (
+                  <Box key={group.raffle_id || group.raffle_title}>
+                    <Stack
+                      direction={{ xs: 'column', sm: 'row' }}
+                      justifyContent="space-between"
+                      alignItems={{ xs: 'flex-start', sm: 'center' }}
+                      spacing={1}
+                      mb={2}
                     >
                       <Box>
-                        <Typography variant="subtitle1" fontWeight={700}>
-                          Bilhete #{rc.number}
-                          {rc.raffle_title ? ` · ${rc.raffle_title}` : ''}
-                        </Typography>
-                        <Typography variant="caption" color="text.secondary" sx={{ fontFamily: 'monospace' }}>
-                          SHA: {rc.auth_hash?.slice(0, 16)}...
-                        </Typography>
-                      </Box>
-                      <Stack direction="row" spacing={1} alignItems="center">
-                        <StatusBadge status="paid" />
-                        <Button
-                          size="small"
-                          variant="outlined"
-                          startIcon={<QrCode2Icon fontSize="small" />}
-                          onClick={() => setSelectedReceipt(rc)}
-                          sx={{ borderRadius: 9999 }}
-                        >
-                          Ver Comprovante
-                        </Button>
-                      </Stack>
-                    </Paper>
-                  ))}
-
-                  {tickets.map((tk) => (
-                    <Paper
-                      key={tk.id}
-                      variant="outlined"
-                      sx={{ p: 2, borderRadius: 2.5, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
-                    >
-                      <Box>
-                        <Typography variant="subtitle1" fontWeight={700}>
-                          Bilhete #{tk.number}
+                        <Typography variant="h6" fontWeight={700}>
+                          {group.raffle_title}
                         </Typography>
                         <Typography variant="caption" color="text.secondary">
-                          Valor: R$ {Number(tk.amount || 1).toFixed(2).replace('.', ',')}
+                          {group.items.length} {group.items.length === 1 ? 'comprovante oficial' : 'comprovantes oficiais'}
                         </Typography>
                       </Box>
-                      <StatusBadge status={tk.status} />
-                    </Paper>
-                  ))}
+                      {group.raffle_id && (
+                        <Button
+                          component={RouterLink}
+                          to={`/sorteios/${group.raffle_id}`}
+                          size="small"
+                          endIcon={<ArrowForwardIcon fontSize="small" />}
+                        >
+                          Abrir Sorteio
+                        </Button>
+                      )}
+                    </Stack>
+
+                    <Grid container spacing={2}>
+                      {group.items.map((rc) => (
+                        <Grid item xs={12} sm={6} md={4} key={rc.id}>
+                          <Paper
+                            variant="outlined"
+                            sx={{
+                              p: 2.25,
+                              borderRadius: 2,
+                              height: '100%',
+                              display: 'flex',
+                              flexDirection: 'column',
+                              justifyContent: 'space-between',
+                              gap: 1.5,
+                            }}
+                          >
+                            <Stack direction="row" justifyContent="space-between" alignItems="center">
+                              <Typography variant="subtitle1" fontWeight={700}>
+                                Bilhete #{rc.number}
+                              </Typography>
+                              <StatusBadge status="paid" />
+                            </Stack>
+
+                            <Typography variant="caption" color="text.secondary" sx={{ fontFamily: 'monospace' }}>
+                              SHA: {rc.auth_hash?.slice(0, 18)}...
+                            </Typography>
+
+                            <Button
+                              size="small"
+                              variant="outlined"
+                              fullWidth
+                              startIcon={<QrCode2Icon fontSize="small" />}
+                              onClick={() => setSelectedReceipt(rc)}
+                              sx={{ borderRadius: 2 }}
+                            >
+                              Ver Comprovante
+                            </Button>
+                          </Paper>
+                        </Grid>
+                      ))}
+                    </Grid>
+                  </Box>
+                ))}
+
+                {tickets.length > 0 && (
+                  <Box>
+                    {groupedRaffles.length > 0 && <Divider sx={{ mb: 3 }} />}
+                    <Typography variant="subtitle1" fontWeight={700} mb={2}>
+                      Outras Reservas
+                    </Typography>
+                    <Grid container spacing={2}>
+                      {tickets.map((tk) => (
+                        <Grid item xs={12} sm={6} md={4} key={tk.id}>
+                          <Paper
+                            variant="outlined"
+                            sx={{
+                              p: 2,
+                              borderRadius: 2,
+                              display: 'flex',
+                              justifyContent: 'space-between',
+                              alignItems: 'center',
+                            }}
+                          >
+                            <Box>
+                              <Typography variant="subtitle1" fontWeight={700}>
+                                Bilhete #{tk.number}
+                              </Typography>
+                              <Typography variant="caption" color="text.secondary">
+                                Valor: R$ {Number(tk.amount || 1).toFixed(2).replace('.', ',')}
+                              </Typography>
+                            </Box>
+                            <StatusBadge status={tk.status} />
+                          </Paper>
+                        </Grid>
+                      ))}
+                    </Grid>
+                  </Box>
+                )}
+              </Stack>
+            )}
+          </Box>
+        )}
+
+        {/* ABA 1: MEUS DADOS */}
+        {tab === 1 && (
+          <Grid container spacing={4}>
+            <Grid item xs={12} md={4}>
+              <Typography variant="h6" fontWeight={700} gutterBottom>
+                Dados Pessoais
+              </Typography>
+              <Typography variant="body2" color="text.secondary">
+                Mantenha seu e-mail e WhatsApp atualizados para receber notificações e comprovantes das suas participações.
+              </Typography>
+            </Grid>
+            <Grid item xs={12} md={8}>
+              <Box component="form" onSubmit={handleSaveProfile} maxWidth={540}>
+                <Stack spacing={2.5}>
+                  <TextField
+                    label="Nome completo"
+                    required
+                    fullWidth
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                  />
+                  <TextField
+                    label="CPF"
+                    fullWidth
+                    value={formatCPF(user?.cpf || '')}
+                    disabled
+                    helperText="Para corrigir o CPF, entre em contato com o administrador"
+                  />
+                  <TextField
+                    label="E-mail"
+                    type="email"
+                    required
+                    fullWidth
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                  />
+                  <TextField
+                    label="WhatsApp"
+                    required
+                    fullWidth
+                    value={whatsapp}
+                    onChange={(e) => setWhatsapp(formatWhatsApp(e.target.value))}
+                    inputProps={{ maxLength: 15, inputMode: 'numeric' }}
+                  />
+                  <Button
+                    type="submit"
+                    variant="contained"
+                    color="primary"
+                    disabled={savingProfile}
+                    sx={{ borderRadius: 2, alignSelf: 'flex-start', px: 4 }}
+                  >
+                    {savingProfile ? <CircularProgress size={20} color="inherit" /> : 'Salvar Alterações'}
+                  </Button>
                 </Stack>
-              )}
-            </Box>
-          )}
-        </Box>
-      </Paper>
+              </Box>
+            </Grid>
+          </Grid>
+        )}
+
+        {/* ABA 2: ALTERAR SENHA */}
+        {tab === 2 && (
+          <Grid container spacing={4}>
+            <Grid item xs={12} md={4}>
+              <Typography variant="h6" fontWeight={700} gutterBottom>
+                Segurança da Conta
+              </Typography>
+              <Typography variant="body2" color="text.secondary">
+                Escolha uma senha com pelo menos 6 caracteres para proteger o acesso aos seus comprovantes.
+              </Typography>
+            </Grid>
+            <Grid item xs={12} md={8}>
+              <Box component="form" onSubmit={handleSavePassword} maxWidth={540}>
+                <Stack spacing={2.5}>
+                  <PasswordField
+                    label="Senha atual"
+                    required
+                    fullWidth
+                    value={currentPassword}
+                    onChange={(e) => setCurrentPassword(e.target.value)}
+                  />
+                  <PasswordField
+                    label="Nova senha"
+                    required
+                    fullWidth
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    helperText="Mínimo de 6 caracteres"
+                  />
+                  <PasswordField
+                    label="Confirmar nova senha"
+                    required
+                    fullWidth
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                  />
+                  <Button
+                    type="submit"
+                    variant="contained"
+                    color="primary"
+                    disabled={savingPass}
+                    sx={{ borderRadius: 2, alignSelf: 'flex-start', px: 4 }}
+                  >
+                    {savingPass ? <CircularProgress size={20} color="inherit" /> : 'Alterar Senha'}
+                  </Button>
+                </Stack>
+              </Box>
+            </Grid>
+          </Grid>
+        )}
+      </Stack>
 
       <Dialog
         open={Boolean(selectedReceipt)}
@@ -262,7 +464,7 @@ export default function ProfilePage() {
           <ReceiptCard receipt={selectedReceipt} />
         </DialogContent>
         <DialogActions sx={{ p: 2 }}>
-          <Button onClick={() => setSelectedReceipt(null)} variant="contained" sx={{ borderRadius: 9999 }}>
+          <Button onClick={() => setSelectedReceipt(null)} variant="contained" sx={{ borderRadius: 2 }}>
             Fechar
           </Button>
         </DialogActions>

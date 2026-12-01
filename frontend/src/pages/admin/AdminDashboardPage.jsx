@@ -35,7 +35,7 @@ function StatCard({ label, value, helper, icon, accent = 'primary.main' }) {
       variant="outlined"
       sx={{
         p: 2.5,
-        borderRadius: 3.5,
+        borderRadius: 2,
         height: '100%',
         display: 'flex',
         flexDirection: 'column',
@@ -92,7 +92,7 @@ export default function AdminDashboardPage() {
           to="/admin/sorteios"
           variant="outlined"
           endIcon={<ArrowForwardIcon />}
-          sx={{ borderRadius: 9999 }}
+          sx={{ borderRadius: 2 }}
         >
           Gerenciar Sorteios
         </Button>
@@ -143,7 +143,7 @@ export default function AdminDashboardPage() {
             </Grid>
           </Grid>
 
-          <Paper variant="outlined" sx={{ borderRadius: 3.5, overflow: 'hidden' }}>
+          <Paper variant="outlined" sx={{ borderRadius: 2, overflow: 'hidden' }}>
             <Box sx={{ p: 2.5, borderBottom: '1px solid', borderColor: 'divider' }}>
               <Typography variant="subtitle1" fontWeight={700}>
                 Desempenho por Sorteio
@@ -189,7 +189,7 @@ export default function AdminDashboardPage() {
                           component={RouterLink}
                           to={`/admin/sorteios/${item.raffle.id}`}
                           size="small"
-                          sx={{ borderRadius: 9999 }}
+                          sx={{ borderRadius: 2 }}
                         >
                           Gerenciar
                         </Button>

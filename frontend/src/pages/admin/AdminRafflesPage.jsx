@@ -130,7 +130,7 @@ export default function AdminRafflesPage() {
           variant="contained"
           startIcon={<AddIcon />}
           onClick={handleOpenCreate}
-          sx={{ borderRadius: 9999, px: 3 }}
+          sx={{ borderRadius: 2, px: 3 }}
         >
           Novo Sorteio
         </Button>
@@ -148,7 +148,7 @@ export default function AdminRafflesPage() {
                 variant="outlined"
                 sx={{
                   p: 3,
-                  borderRadius: 3.5,
+                  borderRadius: 2,
                   height: '100%',
                   display: 'flex',
                   flexDirection: 'column',
@@ -191,7 +191,7 @@ export default function AdminRafflesPage() {
                     variant="outlined"
                     startIcon={<EditOutlinedIcon fontSize="small" />}
                     onClick={() => handleOpenEdit(rf)}
-                    sx={{ borderRadius: 9999 }}
+                    sx={{ borderRadius: 2 }}
                   >
                     Editar
                   </Button>
@@ -201,7 +201,7 @@ export default function AdminRafflesPage() {
                     component={RouterLink}
                     to={`/admin/sorteios/${rf.id}`}
                     startIcon={<SettingsOutlinedIcon fontSize="small" />}
-                    sx={{ borderRadius: 9999 }}
+                    sx={{ borderRadius: 2 }}
                   >
                     Gerenciar / Venda Física
                   </Button>
@@ -297,7 +297,7 @@ export default function AdminRafflesPage() {
             <Button onClick={() => setOpenModal(false)} disabled={saving}>
               Cancelar
             </Button>
-            <Button type="submit" variant="contained" disabled={saving} sx={{ borderRadius: 9999, px: 3 }}>
+            <Button type="submit" variant="contained" disabled={saving} sx={{ borderRadius: 2, px: 3 }}>
               {saving ? 'Salvando...' : editingId ? 'Salvar Alterações' : 'Criar Sorteio'}
             </Button>
           </DialogActions>

@@ -87,7 +87,7 @@ export default function RegisterPage() {
 
   return (
     <Container maxWidth="xs" sx={{ mt: { xs: 4, md: 7 } }}>
-      <Paper elevation={0} sx={{ p: 4, borderRadius: 4, border: '1px solid', borderColor: 'divider' }}>
+      <Paper elevation={0} sx={{ p: 4, borderRadius: 2, border: '1px solid', borderColor: 'divider' }}>
         <Typography variant="h4" component="h1" gutterBottom>
           Criar Conta
         </Typography>
@@ -193,7 +193,7 @@ export default function RegisterPage() {
               color="primary"
               size="large"
               disabled={submitting}
-              sx={{ borderRadius: 9999, py: 1.3, mt: 1 }}
+              sx={{ borderRadius: 2, py: 1.3, mt: 1 }}
             >
               {submitting ? <CircularProgress size={22} color="inherit" /> : 'Cadastrar e Entrar'}
             </Button>
