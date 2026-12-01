@@ -22,6 +22,11 @@ export function toEmbedVideoUrl(url) {
   }
 }
 
+export function isDirectVideoUrl(url) {
+  if (!url) return false;
+  return url.startsWith('/uploads/') || /\.(mp4|webm|mov)(\?.*)?$/i.test(url);
+}
+
 export default function MediaBlock({ block }) {
   if (!block) return null;
 
@@ -53,7 +58,8 @@ export default function MediaBlock({ block }) {
   }
 
   if (block.type === 'video') {
-    const embedUrl = toEmbedVideoUrl(block.content);
+    const isDirect = isDirectVideoUrl(block.content);
+    const embedUrl = isDirect ? block.content : toEmbedVideoUrl(block.content);
     return (
       <Box>
         {block.title && (
@@ -61,32 +67,51 @@ export default function MediaBlock({ block }) {
             {block.title}
           </Typography>
         )}
-        <Box
-          sx={{
-            position: 'relative',
-            paddingTop: '56.25%',
-            borderRadius: 3,
-            overflow: 'hidden',
-            bgcolor: '#111827',
-            boxShadow: '0 20px 45px -20px rgba(17, 24, 39, 0.22)',
-          }}
-        >
+        {isDirect ? (
           <Box
-            component="iframe"
-            src={embedUrl}
-            title={block.title || 'Vídeo da história do Samuel'}
-            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-            allowFullScreen
             sx={{
-              position: 'absolute',
-              top: 0,
-              left: 0,
-              width: '100%',
-              height: '100%',
-              border: 0,
+              borderRadius: 2,
+              overflow: 'hidden',
+              bgcolor: '#111827',
+              border: '1px solid',
+              borderColor: 'divider',
             }}
-          />
-        </Box>
+          >
+            <Box
+              component="video"
+              src={block.content}
+              controls
+              sx={{ width: '100%', maxHeight: 520, display: 'block' }}
+            />
+          </Box>
+        ) : (
+          <Box
+            sx={{
+              position: 'relative',
+              paddingTop: '56.25%',
+              borderRadius: 2,
+              overflow: 'hidden',
+              bgcolor: '#111827',
+              boxShadow: '0 20px 45px -20px rgba(17, 24, 39, 0.22)',
+            }}
+          >
+            <Box
+              component="iframe"
+              src={embedUrl}
+              title={block.title || 'Vídeo da história do Samuel'}
+              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+              allowFullScreen
+              sx={{
+                position: 'absolute',
+                top: 0,
+                left: 0,
+                width: '100%',
+                height: '100%',
+                border: 0,
+              }}
+            />
+          </Box>
+        )}
       </Box>
     );
   }

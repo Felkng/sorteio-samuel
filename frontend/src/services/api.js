@@ -203,3 +203,38 @@ export function uploadAdminMedia(file) {
     body: formData,
   });
 }
+
+// Fase 5 — CMS da Landing Page (História do Samuel)
+export function getAdminLandingBlocks() {
+  return request('/api/admin/landing');
+}
+
+export function createAdminLandingBlock(payload) {
+  return request('/api/admin/landing', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function updateAdminLandingBlock(id, payload) {
+  return request(`/api/admin/landing/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function deleteAdminLandingBlock(id) {
+  return request(`/api/admin/landing/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+}
+
+export function reorderAdminLandingBlocks(ids) {
+  return request('/api/admin/landing/reorder', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ids }),
+  });
+}

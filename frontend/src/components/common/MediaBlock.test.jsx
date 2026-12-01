@@ -36,4 +36,13 @@ describe('MediaBlock', () => {
     const iframe = screen.getByTitle('Vídeo Samuel');
     expect(iframe).toHaveAttribute('src', 'https://www.youtube.com/embed/abc123');
   });
+
+  it('renderiza player <video> nativo para vídeos enviados via upload (/uploads/*.mp4)', () => {
+    const { container } = renderWithTheme(
+      <MediaBlock block={{ id: '4', type: 'video', title: 'Vídeo Local', content: '/uploads/clip.mp4' }} />
+    );
+    const video = container.querySelector('video');
+    expect(video).toBeTruthy();
+    expect(video).toHaveAttribute('src', '/uploads/clip.mp4');
+  });
 });
