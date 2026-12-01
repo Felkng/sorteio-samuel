@@ -10,6 +10,7 @@ import {
 } from '@mui/material';
 import DashboardOutlinedIcon from '@mui/icons-material/DashboardOutlined';
 import ConfirmationNumberOutlinedIcon from '@mui/icons-material/ConfirmationNumberOutlined';
+import PeopleOutlineIcon from '@mui/icons-material/PeopleOutline';
 import QrCodeScannerIcon from '@mui/icons-material/QrCodeScanner';
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
 import { Link as RouterLink, Navigate, useLocation } from 'react-router-dom';
@@ -18,6 +19,7 @@ import { useAuth } from '../../contexts/AuthContext';
 const ADMIN_NAV = [
   { label: 'Dashboard', to: '/admin', exact: true, icon: <DashboardOutlinedIcon fontSize="small" /> },
   { label: 'Sorteios', to: '/admin/sorteios', exact: false, icon: <ConfirmationNumberOutlinedIcon fontSize="small" /> },
+  { label: 'Usuários', to: '/admin/usuarios', exact: false, icon: <PeopleOutlineIcon fontSize="small" /> },
   { label: 'Validar QR', to: '/admin/validar', exact: true, icon: <QrCodeScannerIcon fontSize="small" /> },
 ];
 

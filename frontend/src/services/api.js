@@ -186,3 +186,11 @@ export function getAdminUsers(query = '') {
   const qs = query ? `?q=${encodeURIComponent(query)}` : '';
   return request(`/api/admin/users${qs}`);
 }
+
+export function updateAdminUser(id, payload) {
+  return request(`/api/admin/users/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+}

@@ -10,6 +10,7 @@ import ProfilePage from './pages/user/ProfilePage';
 import AdminDashboardPage from './pages/admin/AdminDashboardPage';
 import AdminRafflesPage from './pages/admin/AdminRafflesPage';
 import AdminRaffleManagePage from './pages/admin/AdminRaffleManagePage';
+import AdminUsersPage from './pages/admin/AdminUsersPage';
 import AdminReceiptValidatorPage from './pages/admin/AdminReceiptValidatorPage';
 
 export default function App() {
@@ -25,6 +26,7 @@ export default function App() {
         <Route path="/admin" element={<AdminDashboardPage />} />
         <Route path="/admin/sorteios" element={<AdminRafflesPage />} />
         <Route path="/admin/sorteios/:id" element={<AdminRaffleManagePage />} />
+        <Route path="/admin/usuarios" element={<AdminUsersPage />} />
         <Route path="/admin/validar" element={<AdminReceiptValidatorPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
