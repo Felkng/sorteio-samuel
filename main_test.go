@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -663,5 +664,76 @@ func TestPhase4AdminPanelEndpoints(t *testing.T) {
 	_ = json.Unmarshal(wEditUser.Body.Bytes(), &editUserResp)
 	if editUserResp.User.CPF != "15350946056" || editUserResp.User.Name != "Participante Corrigido" {
 		t.Fatalf("dados do usuário não foram atualizados corretamente: %+v", editUserResp.User)
+	}
+}
+
+func TestAdminUploadMediaEndpoint(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	mpClient := mercadopago.NewClient("APP_USR-TEST-TOKEN", "123456", "")
+	tmpDir := t.TempDir()
+	repo, err := database.NewSQLiteRepository(filepath.Join(tmpDir, "upload.db"))
+	if err != nil {
+		t.Fatalf("erro ao criar repo: %v", err)
+	}
+	defer repo.Close()
+
+	jwtSecret := "upload-jwt"
+	srv := NewServer(mpClient, repo, jwtSecret)
+	srv.uploadsDir = filepath.Join(tmpDir, "uploads")
+	router := srv.SetupRouter()
+
+	adminUser, _ := repo.CreateUser(context.Background(), raffle.User{
+		Name: "Admin", CPF: "11144477735", Email: "admin@up.com", WhatsApp: "11999990000", PasswordHash: "h", Role: raffle.UserRoleAdmin,
+	})
+	adminToken, _ := auth.GenerateToken(jwtSecret, adminUser.ID, string(raffle.UserRoleAdmin), time.Hour)
+
+	// 1. Upload válido de PNG (assinatura mágica PNG)
+	var body bytes.Buffer
+	mw := multipart.NewWriter(&body)
+	part, _ := mw.CreateFormFile("file", "premio.png")
+	_, _ = part.Write([]byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01"))
+	_ = mw.Close()
+
+	reqUp := httptest.NewRequest(http.MethodPost, "/api/admin/uploads", &body)
+	reqUp.Header.Set("Content-Type", mw.FormDataContentType())
+	reqUp.Header.Set("Authorization", "Bearer "+adminToken)
+	wUp := httptest.NewRecorder()
+	router.ServeHTTP(wUp, reqUp)
+	if wUp.Code != http.StatusCreated {
+		t.Fatalf("esperava 201 no upload PNG, recebeu %d: %s", wUp.Code, wUp.Body.String())
+	}
+
+	var upResp struct {
+		URL  string `json:"url"`
+		Type string `json:"type"`
+	}
+	_ = json.Unmarshal(wUp.Body.Bytes(), &upResp)
+	if upResp.Type != "image" || upResp.URL == "" {
+		t.Fatalf("resposta de upload inesperada: %+v", upResp)
+	}
+
+	// 2. Arquivo servido em GET /uploads/...
+	reqGet := httptest.NewRequest(http.MethodGet, upResp.URL, nil)
+	wGet := httptest.NewRecorder()
+	router.ServeHTTP(wGet, reqGet)
+	if wGet.Code != http.StatusOK {
+		t.Fatalf("esperava 200 ao servir arquivo em %s, recebeu %d", upResp.URL, wGet.Code)
+	}
+
+	// 3. Rejeitar arquivo de texto simples (não imagem/vídeo) -> 400
+	var badBody bytes.Buffer
+	mwBad := multipart.NewWriter(&badBody)
+	partBad, _ := mwBad.CreateFormFile("file", "script.txt")
+	_, _ = partBad.Write([]byte("apenas texto comum"))
+	_ = mwBad.Close()
+
+	reqBad := httptest.NewRequest(http.MethodPost, "/api/admin/uploads", &badBody)
+	reqBad.Header.Set("Content-Type", mwBad.FormDataContentType())
+	reqBad.Header.Set("Authorization", "Bearer "+adminToken)
+	wBad := httptest.NewRecorder()
+	router.ServeHTTP(wBad, reqBad)
+	if wBad.Code != http.StatusBadRequest {
+		t.Fatalf("esperava 400 para tipo não suportado, recebeu %d", wBad.Code)
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -18,6 +19,7 @@ import (
 	"sorteio_samuel/internal/raffle"
 
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 	"github.com/joho/godotenv"
 )
 
@@ -25,6 +27,7 @@ const (
 	defaultJWTSecret  = "dev-sorteio-samuel-jwt-secret-change-in-prod"
 	defaultHMACSecret = "dev-sorteio-samuel-hmac-secret-change-in-prod"
 	jwtTokenTTL       = 7 * 24 * time.Hour
+	maxUploadSize     = 15 << 20 // 15 MB
 )
 
 type ChooseNumberPixRequest struct {
@@ -100,6 +103,7 @@ type Server struct {
 	raffleRepo raffle.Repository
 	jwtSecret  string
 	hmacSecret string
+	uploadsDir string
 }
 
 func NewServer(mpClient *mercadopago.Client, raffleRepo raffle.Repository, secrets ...string) *Server {
@@ -114,11 +118,16 @@ func NewServer(mpClient *mercadopago.Client, raffleRepo raffle.Repository, secre
 	if hmacSec == "" {
 		hmacSec = defaultHMACSecret
 	}
+	uploadsDir := strings.TrimSpace(os.Getenv("UPLOADS_DIR"))
+	if uploadsDir == "" {
+		uploadsDir = "./data/uploads"
+	}
 	return &Server{
 		mpClient:   mpClient,
 		raffleRepo: raffleRepo,
 		jwtSecret:  jwtSec,
 		hmacSecret: hmacSec,
+		uploadsDir: uploadsDir,
 	}
 }
 
@@ -136,6 +145,10 @@ func (s *Server) SetupRouter() *gin.Engine {
 		}
 		c.Next()
 	})
+
+	// Arquivos estáticos enviados pelo admin (imagens/vídeos)
+	_ = os.MkdirAll(s.uploadsDir, 0755)
+	r.Static("/uploads", s.uploadsDir)
 
 	// Rotas públicas
 	r.GET("/health", s.handleHealth)
@@ -173,6 +186,7 @@ func (s *Server) SetupRouter() *gin.Engine {
 		adminGroup.POST("/raffles/:id/draw", s.handleAdminDrawRaffle)
 		adminGroup.GET("/users", s.handleAdminListUsers)
 		adminGroup.PUT("/users/:id", s.handleAdminUpdateUser)
+		adminGroup.POST("/uploads", s.handleAdminUploadMedia)
 		adminGroup.GET("/receipts/validate/:hash", s.handleAdminValidateReceipt)
 	}
 
@@ -826,6 +840,82 @@ func (s *Server) handleAdminUpdateUser(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{
 		"message": "Usuário atualizado com sucesso",
 		"user":    updated,
+	})
+}
+
+func (s *Server) handleAdminUploadMedia(c *gin.Context) {
+	// Limite estrito de 15 MB no corpo da requisição (margem extra pequena para cabeçalhos multipart)
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxUploadSize+1<<20)
+
+	file, header, err := c.Request.FormFile("file")
+	if err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			c.JSON(http.StatusRequestEntityTooLarge, gin.H{"error": "arquivo excede o limite máximo de 15 MB"})
+			return
+		}
+		c.JSON(http.StatusBadRequest, gin.H{"error": "nenhum arquivo enviado no campo 'file'"})
+		return
+	}
+	defer file.Close()
+
+	if header.Size > maxUploadSize {
+		c.JSON(http.StatusRequestEntityTooLarge, gin.H{"error": "arquivo excede o limite máximo de 15 MB"})
+		return
+	}
+
+	data, err := io.ReadAll(io.LimitReader(file, maxUploadSize+1))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "erro ao ler arquivo enviado"})
+		return
+	}
+	if int64(len(data)) > maxUploadSize {
+		c.JSON(http.StatusRequestEntityTooLarge, gin.H{"error": "arquivo excede o limite máximo de 15 MB"})
+		return
+	}
+
+	detectedMIME := http.DetectContentType(data)
+	origExt := strings.ToLower(filepath.Ext(header.Filename))
+
+	mediaType := ""
+	ext := ""
+	switch {
+	case detectedMIME == "image/jpeg":
+		mediaType, ext = "image", ".jpg"
+	case detectedMIME == "image/png":
+		mediaType, ext = "image", ".png"
+	case detectedMIME == "image/webp":
+		mediaType, ext = "image", ".webp"
+	case detectedMIME == "image/gif":
+		mediaType, ext = "image", ".gif"
+	case detectedMIME == "video/mp4" || origExt == ".mp4":
+		mediaType, ext = "video", ".mp4"
+	case detectedMIME == "video/webm" || origExt == ".webm":
+		mediaType, ext = "video", ".webm"
+	case detectedMIME == "video/quicktime" || origExt == ".mov":
+		mediaType, ext = "video", ".mov"
+	default:
+		c.JSON(http.StatusBadRequest, gin.H{"error": "formato não suportado: envie apenas imagens (JPG, PNG, WEBP, GIF) ou vídeos (MP4, WEBM, MOV)"})
+		return
+	}
+
+	if err := os.MkdirAll(s.uploadsDir, 0755); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "erro ao preparar diretório de uploads"})
+		return
+	}
+
+	filename := uuid.NewString() + ext
+	destPath := filepath.Join(s.uploadsDir, filename)
+	if err := os.WriteFile(destPath, data, 0644); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "erro ao salvar arquivo enviado"})
+		return
+	}
+
+	c.JSON(http.StatusCreated, gin.H{
+		"url":      "/uploads/" + filename,
+		"type":     mediaType,
+		"filename": filename,
+		"size":     len(data),
 	})
 }
 
