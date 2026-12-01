@@ -401,3 +401,96 @@ func TestConfirmOrderPaymentGeneratesReceiptsAndValidatesHMAC(t *testing.T) {
 		t.Fatalf("esperava comprovante inexistente como inválido: %+v", valMissing)
 	}
 }
+
+func TestPhase4AdminRaffleCRUDPhysicalSaleDashboardAndDraw(t *testing.T) {
+	repo := setupTestDB(t)
+	ctx := context.Background()
+	hmacSecret := "phase4-hmac"
+
+	// 1. Criar sorteio fixo novo
+	endNum := 50
+	created, err := repo.CreateRaffle(ctx, raffle.Raffle{
+		Title:       "Sorteio Especial Fase 4",
+		Description: "Teste completo",
+		TicketPrice: 2.50,
+		RangeMode:   raffle.RangeModeFixed,
+		RangeStart:  1,
+		RangeEnd:    &endNum,
+		Status:      raffle.RaffleStatusActive,
+	})
+	if err != nil {
+		t.Fatalf("erro ao criar sorteio: %v", err)
+	}
+
+	// 2. Atualizar título do sorteio
+	updated, err := repo.UpdateRaffle(ctx, raffle.Raffle{
+		ID:          created.ID,
+		Title:       "Sorteio Especial Atualizado",
+		Description: "Desc",
+		TicketPrice: 2.50,
+		Status:      raffle.RaffleStatusActive,
+	})
+	if err != nil || updated.Title != "Sorteio Especial Atualizado" {
+		t.Fatalf("falha ao atualizar sorteio: %+v err=%v", updated, err)
+	}
+
+	// 3. Registrar venda física para novo comprador (cria usuário + emite 2 comprovantes HMAC)
+	sale, err := repo.CreatePhysicalSaleTx(ctx, created.ID, raffle.PhysicalBuyerInput{
+		Name:     "João Presencial",
+		CPF:      "529.982.247-25",
+		Email:    "joao.fisico@exemplo.com",
+		WhatsApp: "(11) 98888-7777",
+	}, []int{4, 9}, 0, hmacSecret)
+	if err != nil {
+		t.Fatalf("erro na venda física: %v", err)
+	}
+	if sale.Order.Origin != "physical_manual" || sale.Order.TotalAmount != 5.00 || len(sale.Receipts) != 2 {
+		t.Fatalf("venda física inesperada: %+v", sale)
+	}
+
+	// Validar que o comprovante emitido pela venda física passa na verificação HMAC
+	val, err := repo.ValidateReceiptByHash(ctx, sale.Receipts[0].AuthHash, hmacSecret)
+	if err != nil || !val.Valid {
+		t.Fatalf("comprovante de venda física deveria ser válido: %+v err=%v", val, err)
+	}
+
+	// Conflito ao tentar vender número 4 novamente
+	if _, err := repo.CreatePhysicalSaleTx(ctx, created.ID, raffle.PhysicalBuyerInput{
+		UserID: sale.Order.UserID,
+	}, []int{4, 10}, 0, hmacSecret); err == nil {
+		t.Fatalf("esperava conflito ao vender número já pago")
+	}
+
+	// 4. Dashboard deve refletir receita física de R$ 5,00 e 2 bilhetes pagos
+	dash, err := repo.GetAdminDashboard(ctx)
+	if err != nil {
+		t.Fatalf("erro ao obter dashboard: %v", err)
+	}
+	if dash.PhysicalRevenue != 5.00 || dash.TotalTicketsPaid != 2 {
+		t.Fatalf("métricas do dashboard incorretas: physical=%.2f paid=%d", dash.PhysicalRevenue, dash.TotalTicketsPaid)
+	}
+
+	// 5. Encerrar sorteio
+	closed, err := repo.CloseRaffle(ctx, created.ID)
+	if err != nil || closed.Status != raffle.RaffleStatusClosed {
+		t.Fatalf("esperava status closed, obteve %+v err=%v", closed, err)
+	}
+
+	// 6. Apuração externa com número não pago (#30) deve falhar
+	unpaidNum := 30
+	if _, err := repo.DrawRaffleWinner(ctx, created.ID, "physical_external", &unpaidNum, "Teste"); err == nil {
+		t.Fatalf("esperava erro ao apurar número não pago")
+	}
+
+	// 7. Apuração pelo sistema (crypto/rand) deve escolher entre #4 ou #9
+	drawRes, err := repo.DrawRaffleWinner(ctx, created.ID, "system_random", nil, "Sorteio auditado")
+	if err != nil {
+		t.Fatalf("erro na apuração system_random: %v", err)
+	}
+	if drawRes.WinnerNumber != 4 && drawRes.WinnerNumber != 9 {
+		t.Fatalf("vencedor deveria ser 4 ou 9, obteve %d", drawRes.WinnerNumber)
+	}
+	if drawRes.WinnerUser == nil || drawRes.WinnerReceipt == nil || drawRes.Raffle.Status != raffle.RaffleStatusDrawn {
+		t.Fatalf("resultado da apuração incompleto: %+v", drawRes)
+	}
+}

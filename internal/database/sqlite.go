@@ -2,9 +2,11 @@ package database
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
 	"fmt"
 	"math"
+	"math/big"
 	"os"
 	"path/filepath"
 	"sort"
@@ -1368,4 +1370,587 @@ func (r *SQLiteRepository) ExpireOldOrders(ctx context.Context) (int64, error) {
 		return 0, err
 	}
 	return rowsAffected, nil
+}
+
+// ============================================================================
+// Fase 4 — Painel Admin: Dashboard, CRUD Sorteios, Venda Física e Apuração
+// ============================================================================
+
+func (r *SQLiteRepository) ListAllRaffles(ctx context.Context) ([]raffle.Raffle, error) {
+	query := `
+	SELECT id, title, description, cover_image_url, ticket_price,
+	       range_mode, range_start, range_end, last_allocated_number, status,
+	       starts_at, ends_at, winner_number, draw_method, draw_notes, drawn_at,
+	       metadata_json, created_at
+	FROM raffles
+	ORDER BY created_at DESC`
+
+	rows, err := r.db.QueryContext(ctx, query)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list all raffles: %w", err)
+	}
+	defer rows.Close()
+
+	result := make([]raffle.Raffle, 0)
+	for rows.Next() {
+		rf, err := scanRaffle(rows)
+		if err != nil {
+			return nil, fmt.Errorf("failed to scan raffle: %w", err)
+		}
+		result = append(result, *rf)
+	}
+	return result, nil
+}
+
+func (r *SQLiteRepository) CreateRaffle(ctx context.Context, rf raffle.Raffle) (*raffle.Raffle, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	rf.Title = strings.TrimSpace(rf.Title)
+	rf.Description = strings.TrimSpace(rf.Description)
+	rf.CoverImageURL = strings.TrimSpace(rf.CoverImageURL)
+	if rf.Title == "" {
+		return nil, fmt.Errorf("%w: título do sorteio é obrigatório", raffle.ErrInvalidOrderInput)
+	}
+	if rf.TicketPrice <= 0 {
+		return nil, fmt.Errorf("%w: o preço da cota deve ser maior que zero", raffle.ErrInvalidOrderInput)
+	}
+	if rf.RangeMode == "" {
+		rf.RangeMode = raffle.RangeModeFixed
+	}
+	if rf.RangeMode != raffle.RangeModeFixed && rf.RangeMode != raffle.RangeModeUnlimited {
+		return nil, fmt.Errorf("%w: modo de faixa inválido", raffle.ErrInvalidOrderInput)
+	}
+	if rf.RangeStart <= 0 {
+		rf.RangeStart = 1
+	}
+	if rf.RangeMode == raffle.RangeModeFixed {
+		if rf.RangeEnd == nil || *rf.RangeEnd < rf.RangeStart {
+			return nil, fmt.Errorf("%w: no modo faixa fixa, o número final deve ser maior ou igual ao inicial", raffle.ErrInvalidOrderInput)
+		}
+	} else {
+		rf.RangeEnd = nil
+	}
+	if rf.Status == "" {
+		rf.Status = raffle.RaffleStatusActive
+	}
+	if rf.MetadataJSON == "" {
+		rf.MetadataJSON = "{}"
+	}
+	if rf.ID == "" {
+		rf.ID = "raffle-" + uuid.NewString()[:8]
+	}
+	rf.CreatedAt = time.Now().UTC().Truncate(time.Second)
+
+	_, err := r.db.ExecContext(ctx, `
+		INSERT INTO raffles (
+			id, title, description, cover_image_url, ticket_price,
+			range_mode, range_start, range_end, last_allocated_number, status,
+			starts_at, ends_at, draw_notes, metadata_json, created_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, '', ?, ?)`,
+		rf.ID, rf.Title, rf.Description, rf.CoverImageURL, rf.TicketPrice,
+		string(rf.RangeMode), rf.RangeStart, rf.RangeEnd, string(rf.Status),
+		rf.StartsAt, rf.EndsAt, rf.MetadataJSON, rf.CreatedAt,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create raffle: %w", err)
+	}
+	return r.GetRaffleByID(ctx, rf.ID)
+}
+
+func (r *SQLiteRepository) UpdateRaffle(ctx context.Context, rf raffle.Raffle) (*raffle.Raffle, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	existing, err := r.GetRaffleByID(ctx, rf.ID)
+	if err != nil {
+		return nil, err
+	}
+	if existing == nil {
+		return nil, raffle.ErrRaffleNotFound
+	}
+
+	title := strings.TrimSpace(rf.Title)
+	if title == "" {
+		title = existing.Title
+	}
+	desc := strings.TrimSpace(rf.Description)
+	cover := strings.TrimSpace(rf.CoverImageURL)
+	price := rf.TicketPrice
+	if price <= 0 {
+		price = existing.TicketPrice
+	}
+	status := rf.Status
+	if status == "" {
+		status = existing.Status
+	}
+	rangeStart := rf.RangeStart
+	if rangeStart <= 0 {
+		rangeStart = existing.RangeStart
+	}
+	rangeEnd := rf.RangeEnd
+	if existing.RangeMode == raffle.RangeModeFixed && rangeEnd == nil {
+		rangeEnd = existing.RangeEnd
+	}
+	if existing.RangeMode == raffle.RangeModeUnlimited {
+		rangeEnd = nil
+	}
+	if existing.RangeMode == raffle.RangeModeFixed && rangeEnd != nil && *rangeEnd < rangeStart {
+		return nil, fmt.Errorf("%w: número final não pode ser menor que o inicial", raffle.ErrInvalidOrderInput)
+	}
+	meta := rf.MetadataJSON
+	if meta == "" {
+		meta = existing.MetadataJSON
+	}
+
+	_, err = r.db.ExecContext(ctx, `
+		UPDATE raffles
+		SET title = ?, description = ?, cover_image_url = ?, ticket_price = ?,
+		    status = ?, range_start = ?, range_end = ?, starts_at = ?, ends_at = ?, metadata_json = ?
+		WHERE id = ?`,
+		title, desc, cover, price, string(status), rangeStart, rangeEnd,
+		rf.StartsAt, rf.EndsAt, meta, rf.ID,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("failed to update raffle: %w", err)
+	}
+	return r.GetRaffleByID(ctx, rf.ID)
+}
+
+func (r *SQLiteRepository) GetAdminDashboard(ctx context.Context) (*raffle.AdminDashboard, error) {
+	raffles, err := r.ListAllRaffles(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	dash := &raffle.AdminDashboard{
+		Raffles: make([]raffle.RaffleMetrics, 0, len(raffles)),
+	}
+
+	_ = r.db.QueryRowContext(ctx, `SELECT COUNT(1) FROM users WHERE role = 'user'`).Scan(&dash.TotalUsers)
+	_ = r.db.QueryRowContext(ctx, `SELECT COUNT(1) FROM orders WHERE status = 'paid'`).Scan(&dash.TotalOrdersPaid)
+
+	now := time.Now().UTC()
+
+	for _, rf := range raffles {
+		if rf.Status == raffle.RaffleStatusActive {
+			dash.ActiveRaffles++
+		} else if rf.Status == raffle.RaffleStatusClosed || rf.Status == raffle.RaffleStatusDrawn {
+			dash.FinishedRaffles++
+		}
+
+		m := raffle.RaffleMetrics{Raffle: rf}
+
+		_ = r.db.QueryRowContext(ctx, `
+			SELECT COUNT(1) FROM raffle_tickets WHERE raffle_id = ? AND status = 'paid'`, rf.ID).Scan(&m.PaidCount)
+
+		_ = r.db.QueryRowContext(ctx, `
+			SELECT COUNT(1) FROM raffle_tickets rt
+			JOIN orders o ON rt.order_id = o.id
+			WHERE rt.raffle_id = ? AND rt.status = 'pending' AND o.expires_at > ?`, rf.ID, now).Scan(&m.PendingCount)
+
+		var onlineRev, physicalRev sql.NullFloat64
+		_ = r.db.QueryRowContext(ctx, `
+			SELECT
+				COALESCE(SUM(CASE WHEN origin = 'online_pix' THEN total_amount ELSE 0 END), 0),
+				COALESCE(SUM(CASE WHEN origin = 'physical_manual' THEN total_amount ELSE 0 END), 0)
+			FROM orders
+			WHERE raffle_id = ? AND status = 'paid'`, rf.ID).Scan(&onlineRev, &physicalRev)
+
+		m.OnlineRevenue = math.Round(onlineRev.Float64*100) / 100
+		m.PhysicalRevenue = math.Round(physicalRev.Float64*100) / 100
+		m.TotalRevenue = math.Round((m.OnlineRevenue+m.PhysicalRevenue)*100) / 100
+
+		dash.OnlineRevenue = math.Round((dash.OnlineRevenue+m.OnlineRevenue)*100) / 100
+		dash.PhysicalRevenue = math.Round((dash.PhysicalRevenue+m.PhysicalRevenue)*100) / 100
+		dash.TotalRevenue = math.Round((dash.TotalRevenue+m.TotalRevenue)*100) / 100
+		dash.TotalTicketsPaid += m.PaidCount
+		dash.TotalTicketsPending += m.PendingCount
+
+		dash.Raffles = append(dash.Raffles, m)
+	}
+
+	return dash, nil
+}
+
+func (r *SQLiteRepository) ListRaffleParticipants(ctx context.Context, raffleID string) ([]raffle.ParticipantTicket, error) {
+	now := time.Now().UTC()
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT rt.id, rt.number, rt.status, COALESCE(o.origin, 'online_pix'), rt.order_id, rt.user_id,
+		       COALESCE(u.name, ''), COALESCE(u.cpf, ''), COALESCE(u.whatsapp, ''), COALESCE(u.email, ''),
+		       COALESCE(rc.auth_hash, ''), rt.updated_at, o.expires_at
+		FROM raffle_tickets rt
+		LEFT JOIN orders o ON rt.order_id = o.id
+		LEFT JOIN users u ON rt.user_id = u.id
+		LEFT JOIN receipts rc ON rc.ticket_id = rt.id
+		WHERE rt.raffle_id = ?
+		ORDER BY rt.number ASC`, raffleID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list raffle participants: %w", err)
+	}
+	defer rows.Close()
+
+	result := make([]raffle.ParticipantTicket, 0)
+	for rows.Next() {
+		var p raffle.ParticipantTicket
+		var status string
+		var expiresAt sql.NullTime
+		if err := rows.Scan(
+			&p.TicketID, &p.Number, &status, &p.Origin, &p.OrderID, &p.UserID,
+			&p.BuyerName, &p.BuyerCPF, &p.BuyerWhatsApp, &p.BuyerEmail,
+			&p.ReceiptHash, &p.UpdatedAt, &expiresAt,
+		); err != nil {
+			return nil, err
+		}
+		p.Status = raffle.NumberStatus(status)
+		if p.Status == raffle.StatusPending && expiresAt.Valid && now.After(expiresAt.Time) {
+			continue
+		}
+		result = append(result, p)
+	}
+	return result, nil
+}
+
+func (r *SQLiteRepository) CreatePhysicalSaleTx(ctx context.Context, raffleID string, buyer raffle.PhysicalBuyerInput, numbers []int, quantity int, hmacSecret string) (*raffle.OrderDetails, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	tx, err := r.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelSerializable})
+	if err != nil {
+		return nil, fmt.Errorf("failed to start physical sale transaction: %w", err)
+	}
+	defer tx.Rollback()
+
+	now := time.Now().UTC().Truncate(time.Second)
+
+	// 1. Carregar e validar sorteio
+	rf, err := scanRaffle(tx.QueryRowContext(ctx, `
+		SELECT id, title, description, cover_image_url, ticket_price,
+		       range_mode, range_start, range_end, last_allocated_number, status,
+		       starts_at, ends_at, winner_number, draw_method, draw_notes, drawn_at,
+		       metadata_json, created_at
+		FROM raffles WHERE id = ?`, raffleID))
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return nil, raffle.ErrRaffleNotFound
+		}
+		return nil, fmt.Errorf("failed to load raffle: %w", err)
+	}
+	if rf.Status != raffle.RaffleStatusActive {
+		return nil, raffle.ErrRaffleNotActive
+	}
+
+	// 2. Resolver ou cadastrar comprador
+	var targetUserID string
+	if strings.TrimSpace(buyer.UserID) != "" {
+		err := tx.QueryRowContext(ctx, `SELECT id FROM users WHERE id = ?`, strings.TrimSpace(buyer.UserID)).Scan(&targetUserID)
+		if err != nil {
+			return nil, fmt.Errorf("%w: usuário selecionado não encontrado", raffle.ErrInvalidOrderInput)
+		}
+	} else {
+		cpfDigits := auth.SanitizeCPF(buyer.CPF)
+		emailNorm := strings.ToLower(strings.TrimSpace(buyer.Email))
+		if cpfDigits != "" || emailNorm != "" {
+			_ = tx.QueryRowContext(ctx, `
+				SELECT id FROM users
+				WHERE (cpf != '' AND cpf = ?) OR (email != '' AND email = ?)
+				LIMIT 1`, cpfDigits, emailNorm).Scan(&targetUserID)
+		}
+		if targetUserID == "" {
+			nameTrim := strings.TrimSpace(buyer.Name)
+			whatsTrim := strings.TrimSpace(buyer.WhatsApp)
+			if len(nameTrim) < 2 || !auth.ValidateCPF(cpfDigits) || !strings.Contains(emailNorm, "@") || len(whatsTrim) < 8 {
+				return nil, fmt.Errorf("%w: informe nome, CPF válido, WhatsApp e e-mail do comprador físico", raffle.ErrInvalidOrderInput)
+			}
+			randPassHash, hashErr := auth.HashPassword(uuid.NewString())
+			if hashErr != nil {
+				return nil, fmt.Errorf("failed to hash password for physical buyer: %w", hashErr)
+			}
+			targetUserID = uuid.NewString()
+			_, err = tx.ExecContext(ctx, `
+				INSERT INTO users (id, name, cpf, email, whatsapp, password_hash, role, created_at, updated_at)
+				VALUES (?, ?, ?, ?, ?, ?, 'user', ?, ?)`,
+				targetUserID, nameTrim, cpfDigits, emailNorm, whatsTrim, randPassHash, now, now,
+			)
+			if err != nil {
+				return nil, fmt.Errorf("failed to create buyer user: %w", err)
+			}
+		}
+	}
+
+	// 3. Limpar reservas pendentes expiradas
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE orders SET status = 'expired'
+		WHERE raffle_id = ? AND status = 'pending' AND expires_at <= ?`, raffleID, now); err != nil {
+		return nil, err
+	}
+	if _, err := tx.ExecContext(ctx, `
+		DELETE FROM raffle_tickets
+		WHERE raffle_id = ? AND status = 'pending' AND order_id IN (
+			SELECT id FROM orders WHERE raffle_id = ? AND status = 'expired'
+		)`, raffleID, raffleID); err != nil {
+		return nil, err
+	}
+
+	// 4. Determinar números alocados
+	allocatedNumbers := make([]int, 0)
+	if rf.RangeMode == raffle.RangeModeFixed {
+		if len(numbers) == 0 {
+			return nil, fmt.Errorf("%w: selecione ao menos um número para venda física", raffle.ErrInvalidOrderInput)
+		}
+		seen := make(map[int]struct{}, len(numbers))
+		for _, n := range numbers {
+			if _, ok := seen[n]; !ok {
+				seen[n] = struct{}{}
+				allocatedNumbers = append(allocatedNumbers, n)
+			}
+		}
+		sort.Ints(allocatedNumbers)
+
+		if rf.RangeEnd == nil {
+			return nil, fmt.Errorf("%w: sorteio fixo sem faixa final configurada", raffle.ErrInvalidOrderInput)
+		}
+		unavailable := make([]int, 0)
+		for _, n := range allocatedNumbers {
+			if n < rf.RangeStart || n > *rf.RangeEnd {
+				return nil, fmt.Errorf("%w: número %d fora da faixa (%d a %d)", raffle.ErrInvalidOrderInput, n, rf.RangeStart, *rf.RangeEnd)
+			}
+			var existingStatus string
+			if err := tx.QueryRowContext(ctx, `SELECT status FROM raffle_tickets WHERE raffle_id = ? AND number = ?`, raffleID, n).Scan(&existingStatus); err == nil {
+				unavailable = append(unavailable, n)
+			} else if err != sql.ErrNoRows {
+				return nil, err
+			}
+		}
+		if len(unavailable) > 0 {
+			return nil, fmt.Errorf("%w: números indisponíveis %v", raffle.ErrNumbersUnavailable, unavailable)
+		}
+	} else {
+		if quantity < 1 || quantity > 500 {
+			return nil, fmt.Errorf("%w: informe entre 1 e 500 cotas", raffle.ErrInvalidOrderInput)
+		}
+		startNum := rf.LastAllocatedNumber + 1
+		if startNum < rf.RangeStart {
+			startNum = rf.RangeStart
+		}
+		endNum := startNum + quantity - 1
+		if _, err := tx.ExecContext(ctx, `UPDATE raffles SET last_allocated_number = ? WHERE id = ?`, endNum, raffleID); err != nil {
+			return nil, err
+		}
+		for n := startNum; n <= endNum; n++ {
+			allocatedNumbers = append(allocatedNumbers, n)
+		}
+	}
+
+	// 5. Inserir pedido pago (physical_manual), bilhetes pagos e comprovantes HMAC-SHA256
+	orderID := uuid.NewString()
+	totalAmount := math.Round(float64(len(allocatedNumbers))*rf.TicketPrice*100) / 100
+
+	_, err = tx.ExecContext(ctx, `
+		INSERT INTO orders (
+			id, raffle_id, user_id, total_amount, quantity, origin, status, created_at, expires_at, paid_at
+		) VALUES (?, ?, ?, ?, ?, 'physical_manual', 'paid', ?, ?, ?)`,
+		orderID, raffleID, targetUserID, totalAmount, len(allocatedNumbers), now, now, now,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("failed to insert physical order: %w", err)
+	}
+
+	for _, n := range allocatedNumbers {
+		tID := uuid.NewString()
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO raffle_tickets (id, raffle_id, number, order_id, user_id, status, updated_at)
+			VALUES (?, ?, ?, ?, ?, 'paid', ?)`,
+			tID, raffleID, n, orderID, targetUserID, now,
+		); err != nil {
+			return nil, fmt.Errorf("failed to insert physical ticket %d: %w", n, err)
+		}
+
+		authHash := receipts.ComputeAuthHash(hmacSecret, raffleID, n, targetUserID, orderID, now)
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO receipts (
+				id, ticket_id, raffle_id, order_id, user_id, number, auth_hash, whatsapp_status, issued_at
+			) VALUES (?, ?, ?, ?, ?, ?, ?, 'not_sent', ?)`,
+			uuid.NewString(), tID, raffleID, orderID, targetUserID, n, authHash, now,
+		); err != nil {
+			return nil, fmt.Errorf("failed to insert physical receipt %d: %w", n, err)
+		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("failed to commit physical sale: %w", err)
+	}
+
+	return r.getOrderDetailsNoLock(ctx, orderID)
+}
+
+func (r *SQLiteRepository) CloseRaffle(ctx context.Context, raffleID string) (*raffle.Raffle, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	rf, err := r.GetRaffleByID(ctx, raffleID)
+	if err != nil {
+		return nil, err
+	}
+	if rf == nil {
+		return nil, raffle.ErrRaffleNotFound
+	}
+	if rf.Status == raffle.RaffleStatusDrawn {
+		return nil, raffle.ErrRaffleAlreadyDrawn
+	}
+
+	if _, err := r.db.ExecContext(ctx, `UPDATE raffles SET status = 'closed' WHERE id = ?`, raffleID); err != nil {
+		return nil, fmt.Errorf("failed to close raffle: %w", err)
+	}
+	return r.GetRaffleByID(ctx, raffleID)
+}
+
+func (r *SQLiteRepository) DrawRaffleWinner(ctx context.Context, raffleID, method string, externalNumber *int, notes string) (*raffle.DrawResult, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if method != "system_random" && method != "physical_external" {
+		return nil, fmt.Errorf("%w: método de apuração deve ser system_random ou physical_external", raffle.ErrInvalidOrderInput)
+	}
+
+	tx, err := r.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelSerializable})
+	if err != nil {
+		return nil, fmt.Errorf("failed to start draw transaction: %w", err)
+	}
+	defer tx.Rollback()
+
+	rf, err := scanRaffle(tx.QueryRowContext(ctx, `
+		SELECT id, title, description, cover_image_url, ticket_price,
+		       range_mode, range_start, range_end, last_allocated_number, status,
+		       starts_at, ends_at, winner_number, draw_method, draw_notes, drawn_at,
+		       metadata_json, created_at
+		FROM raffles WHERE id = ?`, raffleID))
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return nil, raffle.ErrRaffleNotFound
+		}
+		return nil, err
+	}
+	if rf.Status == raffle.RaffleStatusDrawn {
+		return nil, raffle.ErrRaffleAlreadyDrawn
+	}
+
+	type paidTicket struct {
+		id     string
+		number int
+		userID string
+	}
+	rows, err := tx.QueryContext(ctx, `
+		SELECT id, number, user_id FROM raffle_tickets
+		WHERE raffle_id = ? AND status = 'paid'
+		ORDER BY number ASC`, raffleID)
+	if err != nil {
+		return nil, err
+	}
+	paidList := make([]paidTicket, 0)
+	for rows.Next() {
+		var pt paidTicket
+		if err := rows.Scan(&pt.id, &pt.number, &pt.userID); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		paidList = append(paidList, pt)
+	}
+	rows.Close()
+
+	if len(paidList) == 0 {
+		return nil, raffle.ErrNoPaidTickets
+	}
+
+	var winner paidTicket
+	if method == "system_random" {
+		nBig, err := rand.Int(rand.Reader, big.NewInt(int64(len(paidList))))
+		if err != nil {
+			return nil, fmt.Errorf("failed to generate secure random winner: %w", err)
+		}
+		winner = paidList[nBig.Int64()]
+	} else {
+		if externalNumber == nil || *externalNumber <= 0 {
+			return nil, fmt.Errorf("%w: informe o número vencedor sorteado externamente", raffle.ErrInvalidOrderInput)
+		}
+		found := false
+		for _, pt := range paidList {
+			if pt.number == *externalNumber {
+				winner = pt
+				found = true
+				break
+			}
+		}
+		if !found {
+			return nil, fmt.Errorf("%w: número #%d não possui pagamento confirmado neste sorteio", raffle.ErrTicketNotPaid, *externalNumber)
+		}
+	}
+
+	now := time.Now().UTC().Truncate(time.Second)
+	cleanNotes := strings.TrimSpace(notes)
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE raffles
+		SET status = 'drawn', winner_number = ?, draw_method = ?, draw_notes = ?, drawn_at = ?
+		WHERE id = ?`,
+		winner.number, method, cleanNotes, now, raffleID,
+	); err != nil {
+		return nil, fmt.Errorf("failed to save draw winner: %w", err)
+	}
+
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+
+	updatedRaffle, _ := r.GetRaffleByID(ctx, raffleID)
+	winnerUser, _ := r.GetUserByID(ctx, winner.userID)
+	winnerReceipt, _ := scanEnrichedReceipt(r.db.QueryRowContext(ctx, `
+		SELECT rc.id, rc.ticket_id, rc.raffle_id, rc.order_id, rc.user_id,
+		       rc.number, rc.auth_hash, rc.whatsapp_status, rc.issued_at,
+		       rf.title, u.name, u.cpf, u.email, u.whatsapp
+		FROM receipts rc
+		LEFT JOIN raffles rf ON rc.raffle_id = rf.id
+		LEFT JOIN users u ON rc.user_id = u.id
+		WHERE rc.ticket_id = ? LIMIT 1`, winner.id))
+
+	return &raffle.DrawResult{
+		Raffle:        updatedRaffle,
+		WinnerNumber:  winner.number,
+		WinnerUser:    winnerUser,
+		WinnerReceipt: winnerReceipt,
+	}, nil
+}
+
+func (r *SQLiteRepository) ListUsers(ctx context.Context, search string) ([]raffle.User, error) {
+	q := strings.TrimSpace(search)
+	var rows *sql.Rows
+	var err error
+
+	if q == "" {
+		rows, err = r.db.QueryContext(ctx, `
+			SELECT id, name, cpf, email, whatsapp, password_hash, role, created_at, updated_at
+			FROM users
+			ORDER BY created_at DESC LIMIT 100`)
+	} else {
+		like := "%" + strings.ToLower(q) + "%"
+		cpfDigits := "%" + auth.SanitizeCPF(q) + "%"
+		rows, err = r.db.QueryContext(ctx, `
+			SELECT id, name, cpf, email, whatsapp, password_hash, role, created_at, updated_at
+			FROM users
+			WHERE LOWER(name) LIKE ? OR LOWER(email) LIKE ? OR whatsapp LIKE ? OR (cpf != '' AND cpf LIKE ?)
+			ORDER BY created_at DESC LIMIT 100`, like, like, like, cpfDigits)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("failed to list users: %w", err)
+	}
+	defer rows.Close()
+
+	users := make([]raffle.User, 0)
+	for rows.Next() {
+		u, err := scanUser(rows)
+		if err != nil {
+			return nil, err
+		}
+		users = append(users, *u)
+	}
+	return users, nil
 }

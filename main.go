@@ -60,6 +60,32 @@ type UpdatePasswordRequest struct {
 	NewPassword     string `json:"new_password" binding:"required,min=6"`
 }
 
+type AdminRaffleRequest struct {
+	Title         string     `json:"title"`
+	Description   string     `json:"description"`
+	CoverImageURL string     `json:"cover_image_url"`
+	TicketPrice   float64    `json:"ticket_price"`
+	RangeMode     string     `json:"range_mode"`
+	RangeStart    int        `json:"range_start"`
+	RangeEnd      *int       `json:"range_end"`
+	Status        string     `json:"status"`
+	StartsAt      *time.Time `json:"starts_at"`
+	EndsAt        *time.Time `json:"ends_at"`
+	MetadataJSON  string     `json:"metadata_json"`
+}
+
+type AdminPhysicalSaleRequest struct {
+	Buyer    raffle.PhysicalBuyerInput `json:"buyer"`
+	Numbers  []int                     `json:"numbers"`
+	Quantity int                       `json:"quantity"`
+}
+
+type AdminDrawRequest struct {
+	Method         string `json:"method" binding:"required"` // "system_random" | "physical_external"
+	ExternalNumber *int   `json:"external_number"`
+	Notes          string `json:"notes"`
+}
+
 type Server struct {
 	mpClient   *mercadopago.Client
 	raffleRepo raffle.Repository
@@ -128,6 +154,15 @@ func (s *Server) SetupRouter() *gin.Engine {
 	// Rotas exclusivas de Administrador (RBAC)
 	adminGroup := r.Group("/api/admin", auth.AuthRequired(s.jwtSecret), auth.AdminOnly())
 	{
+		adminGroup.GET("/dashboard", s.handleAdminDashboard)
+		adminGroup.GET("/raffles", s.handleAdminListRaffles)
+		adminGroup.POST("/raffles", s.handleAdminCreateRaffle)
+		adminGroup.PUT("/raffles/:id", s.handleAdminUpdateRaffle)
+		adminGroup.GET("/raffles/:id/participants", s.handleAdminRaffleParticipants)
+		adminGroup.POST("/raffles/:id/physical-sale", s.handleAdminPhysicalSale)
+		adminGroup.POST("/raffles/:id/close", s.handleAdminCloseRaffle)
+		adminGroup.POST("/raffles/:id/draw", s.handleAdminDrawRaffle)
+		adminGroup.GET("/users", s.handleAdminListUsers)
 		adminGroup.GET("/receipts/validate/:hash", s.handleAdminValidateReceipt)
 	}
 
@@ -532,6 +567,201 @@ func (s *Server) handleAdminValidateReceipt(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, result)
+}
+
+func (s *Server) handleAdminDashboard(c *gin.Context) {
+	dash, err := s.raffleRepo.GetAdminDashboard(c.Request.Context())
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, dash)
+}
+
+func (s *Server) handleAdminListRaffles(c *gin.Context) {
+	raffles, err := s.raffleRepo.ListAllRaffles(c.Request.Context())
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"raffles": raffles})
+}
+
+func (s *Server) handleAdminCreateRaffle(c *gin.Context) {
+	var req AdminRaffleRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "dados do sorteio inválidos"})
+		return
+	}
+	created, err := s.raffleRepo.CreateRaffle(c.Request.Context(), raffle.Raffle{
+		Title:         req.Title,
+		Description:   req.Description,
+		CoverImageURL: req.CoverImageURL,
+		TicketPrice:   req.TicketPrice,
+		RangeMode:     raffle.RangeMode(req.RangeMode),
+		RangeStart:    req.RangeStart,
+		RangeEnd:      req.RangeEnd,
+		Status:        raffle.RaffleStatus(req.Status),
+		StartsAt:      req.StartsAt,
+		EndsAt:        req.EndsAt,
+		MetadataJSON:  req.MetadataJSON,
+	})
+	if err != nil {
+		if errors.Is(err, raffle.ErrInvalidOrderInput) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusCreated, gin.H{"raffle": created})
+}
+
+func (s *Server) handleAdminUpdateRaffle(c *gin.Context) {
+	id := c.Param("id")
+	var req AdminRaffleRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "dados do sorteio inválidos"})
+		return
+	}
+	updated, err := s.raffleRepo.UpdateRaffle(c.Request.Context(), raffle.Raffle{
+		ID:            id,
+		Title:         req.Title,
+		Description:   req.Description,
+		CoverImageURL: req.CoverImageURL,
+		TicketPrice:   req.TicketPrice,
+		RangeStart:    req.RangeStart,
+		RangeEnd:      req.RangeEnd,
+		Status:        raffle.RaffleStatus(req.Status),
+		StartsAt:      req.StartsAt,
+		EndsAt:        req.EndsAt,
+		MetadataJSON:  req.MetadataJSON,
+	})
+	if err != nil {
+		switch {
+		case errors.Is(err, raffle.ErrRaffleNotFound):
+			c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+		case errors.Is(err, raffle.ErrInvalidOrderInput):
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		default:
+			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		}
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"raffle": updated})
+}
+
+func (s *Server) handleAdminRaffleParticipants(c *gin.Context) {
+	id := c.Param("id")
+	rf, err := s.raffleRepo.GetRaffleByID(c.Request.Context(), id)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	if rf == nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "sorteio não encontrado"})
+		return
+	}
+
+	participants, err := s.raffleRepo.ListRaffleParticipants(c.Request.Context(), id)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"raffle":       rf,
+		"participants": participants,
+	})
+}
+
+func (s *Server) handleAdminPhysicalSale(c *gin.Context) {
+	id := c.Param("id")
+	var req AdminPhysicalSaleRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "dados da venda física inválidos"})
+		return
+	}
+
+	details, err := s.raffleRepo.CreatePhysicalSaleTx(
+		c.Request.Context(),
+		id,
+		req.Buyer,
+		req.Numbers,
+		req.Quantity,
+		s.hmacSecret,
+	)
+	if err != nil {
+		switch {
+		case errors.Is(err, raffle.ErrRaffleNotFound):
+			c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+		case errors.Is(err, raffle.ErrNumbersUnavailable), errors.Is(err, raffle.ErrRaffleNotActive):
+			c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
+		case errors.Is(err, raffle.ErrInvalidOrderInput):
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		default:
+			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		}
+		return
+	}
+
+	c.JSON(http.StatusCreated, gin.H{
+		"message":  "Venda física registrada e comprovantes oficiais emitidos!",
+		"order":    details.Order,
+		"tickets":  details.Tickets,
+		"receipts": details.Receipts,
+	})
+}
+
+func (s *Server) handleAdminCloseRaffle(c *gin.Context) {
+	id := c.Param("id")
+	rf, err := s.raffleRepo.CloseRaffle(c.Request.Context(), id)
+	if err != nil {
+		switch {
+		case errors.Is(err, raffle.ErrRaffleNotFound):
+			c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+		case errors.Is(err, raffle.ErrRaffleAlreadyDrawn):
+			c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
+		default:
+			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		}
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"raffle": rf})
+}
+
+func (s *Server) handleAdminDrawRaffle(c *gin.Context) {
+	id := c.Param("id")
+	var req AdminDrawRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "informe o método de apuração (system_random ou physical_external)"})
+		return
+	}
+
+	result, err := s.raffleRepo.DrawRaffleWinner(c.Request.Context(), id, req.Method, req.ExternalNumber, req.Notes)
+	if err != nil {
+		switch {
+		case errors.Is(err, raffle.ErrRaffleNotFound):
+			c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+		case errors.Is(err, raffle.ErrRaffleAlreadyDrawn), errors.Is(err, raffle.ErrNoPaidTickets), errors.Is(err, raffle.ErrTicketNotPaid):
+			c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
+		case errors.Is(err, raffle.ErrInvalidOrderInput):
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		default:
+			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		}
+		return
+	}
+	c.JSON(http.StatusOK, result)
+}
+
+func (s *Server) handleAdminListUsers(c *gin.Context) {
+	search := c.Query("q")
+	users, err := s.raffleRepo.ListUsers(c.Request.Context(), search)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"users": users})
 }
 
 func (s *Server) handleListNumbers(c *gin.Context) {

@@ -507,3 +507,113 @@ func TestPhase3MultiRaffleOrdersReceiptsAndAdminValidation(t *testing.T) {
 		t.Fatalf("esperava comprovante autenticado com dados completos, obteve: %+v", valResp)
 	}
 }
+
+func TestPhase4AdminPanelEndpoints(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	mpClient := mercadopago.NewClient("APP_USR-TEST-TOKEN", "123456", "")
+	tmpDir := t.TempDir()
+	repo, err := database.NewSQLiteRepository(filepath.Join(tmpDir, "phase4.db"))
+	if err != nil {
+		t.Fatalf("erro ao criar repo sqlite: %v", err)
+	}
+	defer repo.Close()
+
+	jwtSecret := "phase4-jwt"
+	hmacSecret := "phase4-hmac"
+	srv := NewServer(mpClient, repo, jwtSecret, hmacSecret)
+	router := srv.SetupRouter()
+
+	userToken := registerTestUser(t, router)
+
+	// 1. Usuário comum recebe 403 Forbidden no dashboard admin
+	reqForbid := httptest.NewRequest(http.MethodGet, "/api/admin/dashboard", nil)
+	reqForbid.Header.Set("Authorization", "Bearer "+userToken)
+	wForbid := httptest.NewRecorder()
+	router.ServeHTTP(wForbid, reqForbid)
+	if wForbid.Code != http.StatusForbidden {
+		t.Fatalf("esperava 403 para usuário comum em /api/admin/dashboard, recebeu %d", wForbid.Code)
+	}
+
+	// Criar token admin
+	adminUser, err := repo.CreateUser(context.Background(), raffle.User{
+		Name:         "Admin Samuel",
+		CPF:          "11144477735",
+		Email:        "admin@sorteiosamuel.com",
+		WhatsApp:     "11999990000",
+		PasswordHash: "hashed",
+		Role:         raffle.UserRoleAdmin,
+	})
+	if err != nil {
+		t.Fatalf("erro ao criar admin: %v", err)
+	}
+	adminToken, _ := auth.GenerateToken(jwtSecret, adminUser.ID, string(raffle.UserRoleAdmin), time.Hour)
+
+	// 2. Criar novo sorteio via POST /api/admin/raffles
+	reqCreate := httptest.NewRequest(http.MethodPost, "/api/admin/raffles", bytes.NewBufferString(`{
+		"title":"Sorteio Admin Teste",
+		"description":"Rifa criada no painel",
+		"ticket_price":2.00,
+		"range_mode":"fixed",
+		"range_start":1,
+		"range_end":20,
+		"status":"active"
+	}`))
+	reqCreate.Header.Set("Content-Type", "application/json")
+	reqCreate.Header.Set("Authorization", "Bearer "+adminToken)
+	wCreate := httptest.NewRecorder()
+	router.ServeHTTP(wCreate, reqCreate)
+	if wCreate.Code != http.StatusCreated {
+		t.Fatalf("esperava 201 em POST /api/admin/raffles, recebeu %d: %s", wCreate.Code, wCreate.Body.String())
+	}
+	var createResp struct {
+		Raffle raffle.Raffle `json:"raffle"`
+	}
+	_ = json.Unmarshal(wCreate.Body.Bytes(), &createResp)
+
+	// 3. Registrar venda física em POST /api/admin/raffles/:id/physical-sale
+	reqPhys := httptest.NewRequest(http.MethodPost, "/api/admin/raffles/"+createResp.Raffle.ID+"/physical-sale", bytes.NewBufferString(`{
+		"buyer":{"name":"Ana Presencial","cpf":"11144477735","email":"ana@fisico.com","whatsapp":"11988881111"},
+		"numbers":[2,5]
+	}`))
+	reqPhys.Header.Set("Content-Type", "application/json")
+	reqPhys.Header.Set("Authorization", "Bearer "+adminToken)
+	wPhys := httptest.NewRecorder()
+	router.ServeHTTP(wPhys, reqPhys)
+	if wPhys.Code != http.StatusCreated {
+		t.Fatalf("esperava 201 na venda física, recebeu %d: %s", wPhys.Code, wPhys.Body.String())
+	}
+
+	// 4. Consultar dashboard financeiro
+	reqDash := httptest.NewRequest(http.MethodGet, "/api/admin/dashboard", nil)
+	reqDash.Header.Set("Authorization", "Bearer "+adminToken)
+	wDash := httptest.NewRecorder()
+	router.ServeHTTP(wDash, reqDash)
+	if wDash.Code != http.StatusOK {
+		t.Fatalf("esperava 200 no dashboard admin, recebeu %d", wDash.Code)
+	}
+	var dashResp raffle.AdminDashboard
+	_ = json.Unmarshal(wDash.Body.Bytes(), &dashResp)
+	if dashResp.PhysicalRevenue != 4.00 || dashResp.TotalTicketsPaid != 2 {
+		t.Fatalf("dashboard inesperado: %+v", dashResp)
+	}
+
+	// 5. Encerrar e apurar vencedor via POST /api/admin/raffles/:id/draw
+	reqDraw := httptest.NewRequest(http.MethodPost, "/api/admin/raffles/"+createResp.Raffle.ID+"/draw", bytes.NewBufferString(`{
+		"method":"physical_external",
+		"external_number":5,
+		"notes":"Loteria Federal"
+	}`))
+	reqDraw.Header.Set("Content-Type", "application/json")
+	reqDraw.Header.Set("Authorization", "Bearer "+adminToken)
+	wDraw := httptest.NewRecorder()
+	router.ServeHTTP(wDraw, reqDraw)
+	if wDraw.Code != http.StatusOK {
+		t.Fatalf("esperava 200 na apuração, recebeu %d: %s", wDraw.Code, wDraw.Body.String())
+	}
+	var drawResp raffle.DrawResult
+	_ = json.Unmarshal(wDraw.Body.Bytes(), &drawResp)
+	if drawResp.WinnerNumber != 5 || drawResp.Raffle.Status != raffle.RaffleStatusDrawn {
+		t.Fatalf("apuração inesperada: %+v", drawResp)
+	}
+}

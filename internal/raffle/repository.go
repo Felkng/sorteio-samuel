@@ -20,6 +20,9 @@ var (
 	ErrInvalidOrderInput  = errors.New("dados do pedido inválidos")
 	ErrNumbersUnavailable = errors.New("um ou mais números selecionados não estão disponíveis")
 	ErrOrderNotFound      = errors.New("pedido não encontrado")
+	ErrNoPaidTickets      = errors.New("não há bilhetes pagos neste sorteio para realizar a apuração")
+	ErrRaffleAlreadyDrawn = errors.New("este sorteio já foi apurado")
+	ErrTicketNotPaid      = errors.New("o número informado não está pago neste sorteio")
 )
 
 type NumberStatus string
@@ -198,6 +201,58 @@ type ReceiptValidation struct {
 	Buyer   *User    `json:"buyer,omitempty"`
 }
 
+type RaffleMetrics struct {
+	Raffle          Raffle  `json:"raffle"`
+	PaidCount       int     `json:"paid_count"`
+	PendingCount    int     `json:"pending_count"`
+	OnlineRevenue   float64 `json:"online_revenue"`
+	PhysicalRevenue float64 `json:"physical_revenue"`
+	TotalRevenue    float64 `json:"total_revenue"`
+}
+
+type AdminDashboard struct {
+	TotalRevenue        float64         `json:"total_revenue"`
+	OnlineRevenue       float64         `json:"online_revenue"`
+	PhysicalRevenue     float64         `json:"physical_revenue"`
+	TotalTicketsPaid    int             `json:"total_tickets_paid"`
+	TotalTicketsPending int             `json:"total_tickets_pending"`
+	TotalOrdersPaid     int             `json:"total_orders_paid"`
+	TotalUsers          int             `json:"total_users"`
+	ActiveRaffles       int             `json:"active_raffles"`
+	FinishedRaffles     int             `json:"finished_raffles"`
+	Raffles             []RaffleMetrics `json:"raffles"`
+}
+
+type ParticipantTicket struct {
+	TicketID      string       `json:"ticket_id"`
+	Number        int          `json:"number"`
+	Status        NumberStatus `json:"status"`
+	Origin        string       `json:"origin"`
+	OrderID       string       `json:"order_id"`
+	UserID        string       `json:"user_id"`
+	BuyerName     string       `json:"buyer_name"`
+	BuyerCPF      string       `json:"buyer_cpf"`
+	BuyerWhatsApp string       `json:"buyer_whatsapp"`
+	BuyerEmail    string       `json:"buyer_email"`
+	ReceiptHash   string       `json:"receipt_hash,omitempty"`
+	UpdatedAt     time.Time    `json:"updated_at"`
+}
+
+type PhysicalBuyerInput struct {
+	UserID   string `json:"user_id"`
+	Name     string `json:"name"`
+	CPF      string `json:"cpf"`
+	Email    string `json:"email"`
+	WhatsApp string `json:"whatsapp"`
+}
+
+type DrawResult struct {
+	Raffle        *Raffle  `json:"raffle"`
+	WinnerNumber  int      `json:"winner_number"`
+	WinnerUser    *User    `json:"winner_user,omitempty"`
+	WinnerReceipt *Receipt `json:"winner_receipt,omitempty"`
+}
+
 // Repository define a interface de persistência do sorteio (compatível com SQLite e PostgreSQL).
 type Repository interface {
 	// Fase 1 — Landing Page e Catálogo de Sorteios
@@ -224,6 +279,17 @@ type Repository interface {
 	ListReceiptsByUser(ctx context.Context, userID string) ([]Receipt, error)
 	ValidateReceiptByHash(ctx context.Context, authHash, hmacSecret string) (*ReceiptValidation, error)
 	ExpireOldOrders(ctx context.Context) (int64, error)
+
+	// Fase 4 — Painel Admin: Dashboard, CRUD Sorteios, Venda Física e Apuração
+	GetAdminDashboard(ctx context.Context) (*AdminDashboard, error)
+	ListAllRaffles(ctx context.Context) ([]Raffle, error)
+	CreateRaffle(ctx context.Context, rf Raffle) (*Raffle, error)
+	UpdateRaffle(ctx context.Context, rf Raffle) (*Raffle, error)
+	ListRaffleParticipants(ctx context.Context, raffleID string) ([]ParticipantTicket, error)
+	CreatePhysicalSaleTx(ctx context.Context, raffleID string, buyer PhysicalBuyerInput, numbers []int, quantity int, hmacSecret string) (*OrderDetails, error)
+	CloseRaffle(ctx context.Context, raffleID string) (*Raffle, error)
+	DrawRaffleWinner(ctx context.Context, raffleID, method string, externalNumber *int, notes string) (*DrawResult, error)
+	ListUsers(ctx context.Context, search string) ([]User, error)
 
 	// CheckAndReserve tenta reservar um número de forma transacional com TTL.
 	CheckAndReserve(ctx context.Context, number int, email, whatsapp string, amount float64, ttl time.Duration) (*Reservation, error)
