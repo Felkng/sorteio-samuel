@@ -2045,3 +2045,158 @@ func (r *SQLiteRepository) AdminUpdateUser(ctx context.Context, id string, input
 
 	return r.GetUserByID(ctx, id)
 }
+
+// ============================================================================
+// Fase 5 — CMS da Landing Page (História do Samuel)
+// ============================================================================
+
+func (r *SQLiteRepository) ListAllLandingBlocks(ctx context.Context) ([]raffle.LandingBlock, error) {
+	query := `
+	SELECT id, type, title, content, display_order, active, updated_at
+	FROM landing_blocks
+	ORDER BY display_order ASC, id ASC`
+
+	rows, err := r.db.QueryContext(ctx, query)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list all landing blocks: %w", err)
+	}
+	defer rows.Close()
+
+	blocks := make([]raffle.LandingBlock, 0)
+	for rows.Next() {
+		var b raffle.LandingBlock
+		if err := rows.Scan(&b.ID, &b.Type, &b.Title, &b.Content, &b.DisplayOrder, &b.Active, &b.UpdatedAt); err != nil {
+			return nil, fmt.Errorf("failed to scan landing block: %w", err)
+		}
+		blocks = append(blocks, b)
+	}
+	return blocks, nil
+}
+
+func (r *SQLiteRepository) getLandingBlockByID(ctx context.Context, id string) (*raffle.LandingBlock, error) {
+	var b raffle.LandingBlock
+	err := r.db.QueryRowContext(ctx, `
+		SELECT id, type, title, content, display_order, active, updated_at
+		FROM landing_blocks WHERE id = ?`, id).
+		Scan(&b.ID, &b.Type, &b.Title, &b.Content, &b.DisplayOrder, &b.Active, &b.UpdatedAt)
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return &b, nil
+}
+
+func (r *SQLiteRepository) CreateLandingBlock(ctx context.Context, block raffle.LandingBlock) (*raffle.LandingBlock, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	block.Type = strings.ToLower(strings.TrimSpace(block.Type))
+	block.Title = strings.TrimSpace(block.Title)
+	block.Content = strings.TrimSpace(block.Content)
+	if block.Type != "text" && block.Type != "image" && block.Type != "video" {
+		return nil, fmt.Errorf("%w: tipo de bloco inválido (use text, image ou video)", raffle.ErrInvalidOrderInput)
+	}
+	if block.Content == "" {
+		return nil, fmt.Errorf("%w: o conteúdo do bloco é obrigatório", raffle.ErrInvalidOrderInput)
+	}
+	if block.ID == "" {
+		block.ID = "block-" + uuid.NewString()[:8]
+	}
+	if block.DisplayOrder <= 0 {
+		var maxOrder sql.NullInt64
+		_ = r.db.QueryRowContext(ctx, `SELECT MAX(display_order) FROM landing_blocks`).Scan(&maxOrder)
+		block.DisplayOrder = int(maxOrder.Int64) + 1
+	}
+	block.UpdatedAt = time.Now().UTC().Truncate(time.Second)
+
+	_, err := r.db.ExecContext(ctx, `
+		INSERT INTO landing_blocks (id, type, title, content, display_order, active, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		block.ID, block.Type, block.Title, block.Content, block.DisplayOrder, block.Active, block.UpdatedAt,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create landing block: %w", err)
+	}
+	return r.getLandingBlockByID(ctx, block.ID)
+}
+
+func (r *SQLiteRepository) UpdateLandingBlock(ctx context.Context, block raffle.LandingBlock) (*raffle.LandingBlock, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	existing, err := r.getLandingBlockByID(ctx, block.ID)
+	if err != nil {
+		return nil, err
+	}
+	if existing == nil {
+		return nil, raffle.ErrLandingBlockNotFound
+	}
+
+	bType := strings.ToLower(strings.TrimSpace(block.Type))
+	if bType == "" {
+		bType = existing.Type
+	}
+	if bType != "text" && bType != "image" && bType != "video" {
+		return nil, fmt.Errorf("%w: tipo de bloco inválido", raffle.ErrInvalidOrderInput)
+	}
+	content := strings.TrimSpace(block.Content)
+	if content == "" {
+		return nil, fmt.Errorf("%w: o conteúdo do bloco é obrigatório", raffle.ErrInvalidOrderInput)
+	}
+	order := block.DisplayOrder
+	if order <= 0 {
+		order = existing.DisplayOrder
+	}
+	now := time.Now().UTC().Truncate(time.Second)
+
+	_, err = r.db.ExecContext(ctx, `
+		UPDATE landing_blocks
+		SET type = ?, title = ?, content = ?, display_order = ?, active = ?, updated_at = ?
+		WHERE id = ?`,
+		bType, strings.TrimSpace(block.Title), content, order, block.Active, now, block.ID,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("failed to update landing block: %w", err)
+	}
+	return r.getLandingBlockByID(ctx, block.ID)
+}
+
+func (r *SQLiteRepository) DeleteLandingBlock(ctx context.Context, id string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	res, err := r.db.ExecContext(ctx, `DELETE FROM landing_blocks WHERE id = ?`, id)
+	if err != nil {
+		return fmt.Errorf("failed to delete landing block: %w", err)
+	}
+	affected, _ := res.RowsAffected()
+	if affected == 0 {
+		return raffle.ErrLandingBlockNotFound
+	}
+	return nil
+}
+
+func (r *SQLiteRepository) ReorderLandingBlocks(ctx context.Context, orderedIDs []string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if len(orderedIDs) == 0 {
+		return fmt.Errorf("%w: lista de blocos vazia", raffle.ErrInvalidOrderInput)
+	}
+
+	tx, err := r.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelSerializable})
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	now := time.Now().UTC().Truncate(time.Second)
+	for idx, id := range orderedIDs {
+		if _, err := tx.ExecContext(ctx, `UPDATE landing_blocks SET display_order = ?, updated_at = ? WHERE id = ?`, idx+1, now, id); err != nil {
+			return fmt.Errorf("failed to reorder landing block %s: %w", id, err)
+		}
+	}
+	return tx.Commit()
+}

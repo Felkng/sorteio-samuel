@@ -98,6 +98,18 @@ type AdminUpdateUserRequest struct {
 	NewPassword string `json:"new_password"`
 }
 
+type AdminLandingBlockRequest struct {
+	Type         string `json:"type"`
+	Title        string `json:"title"`
+	Content      string `json:"content"`
+	DisplayOrder int    `json:"display_order"`
+	Active       *bool  `json:"active"`
+}
+
+type AdminReorderLandingRequest struct {
+	IDs []string `json:"ids" binding:"required,min=1"`
+}
+
 type Server struct {
 	mpClient   *mercadopago.Client
 	raffleRepo raffle.Repository
@@ -187,6 +199,11 @@ func (s *Server) SetupRouter() *gin.Engine {
 		adminGroup.GET("/users", s.handleAdminListUsers)
 		adminGroup.PUT("/users/:id", s.handleAdminUpdateUser)
 		adminGroup.POST("/uploads", s.handleAdminUploadMedia)
+		adminGroup.GET("/landing", s.handleAdminListLandingBlocks)
+		adminGroup.POST("/landing", s.handleAdminCreateLandingBlock)
+		adminGroup.PUT("/landing/reorder", s.handleAdminReorderLandingBlocks)
+		adminGroup.PUT("/landing/:id", s.handleAdminUpdateLandingBlock)
+		adminGroup.DELETE("/landing/:id", s.handleAdminDeleteLandingBlock)
 		adminGroup.GET("/receipts/validate/:hash", s.handleAdminValidateReceipt)
 	}
 
@@ -917,6 +934,103 @@ func (s *Server) handleAdminUploadMedia(c *gin.Context) {
 		"filename": filename,
 		"size":     len(data),
 	})
+}
+
+func (s *Server) handleAdminListLandingBlocks(c *gin.Context) {
+	blocks, err := s.raffleRepo.ListAllLandingBlocks(c.Request.Context())
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"blocks": blocks})
+}
+
+func (s *Server) handleAdminCreateLandingBlock(c *gin.Context) {
+	var req AdminLandingBlockRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "dados do bloco inválidos"})
+		return
+	}
+	active := true
+	if req.Active != nil {
+		active = *req.Active
+	}
+	created, err := s.raffleRepo.CreateLandingBlock(c.Request.Context(), raffle.LandingBlock{
+		Type:         req.Type,
+		Title:        req.Title,
+		Content:      req.Content,
+		DisplayOrder: req.DisplayOrder,
+		Active:       active,
+	})
+	if err != nil {
+		if errors.Is(err, raffle.ErrInvalidOrderInput) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusCreated, gin.H{"block": created})
+}
+
+func (s *Server) handleAdminUpdateLandingBlock(c *gin.Context) {
+	id := c.Param("id")
+	var req AdminLandingBlockRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "dados do bloco inválidos"})
+		return
+	}
+	active := true
+	if req.Active != nil {
+		active = *req.Active
+	}
+	updated, err := s.raffleRepo.UpdateLandingBlock(c.Request.Context(), raffle.LandingBlock{
+		ID:           id,
+		Type:         req.Type,
+		Title:        req.Title,
+		Content:      req.Content,
+		DisplayOrder: req.DisplayOrder,
+		Active:       active,
+	})
+	if err != nil {
+		switch {
+		case errors.Is(err, raffle.ErrLandingBlockNotFound):
+			c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+		case errors.Is(err, raffle.ErrInvalidOrderInput):
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		default:
+			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		}
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"block": updated})
+}
+
+func (s *Server) handleAdminDeleteLandingBlock(c *gin.Context) {
+	id := c.Param("id")
+	if err := s.raffleRepo.DeleteLandingBlock(c.Request.Context(), id); err != nil {
+		if errors.Is(err, raffle.ErrLandingBlockNotFound) {
+			c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"message": "Bloco removido com sucesso"})
+}
+
+func (s *Server) handleAdminReorderLandingBlocks(c *gin.Context) {
+	var req AdminReorderLandingRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "informe a ordem dos blocos"})
+		return
+	}
+	if err := s.raffleRepo.ReorderLandingBlocks(c.Request.Context(), req.IDs); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	blocks, _ := s.raffleRepo.ListAllLandingBlocks(c.Request.Context())
+	c.JSON(http.StatusOK, gin.H{"blocks": blocks})
 }
 
 func (s *Server) handleListNumbers(c *gin.Context) {

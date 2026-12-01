@@ -737,3 +737,82 @@ func TestAdminUploadMediaEndpoint(t *testing.T) {
 		t.Fatalf("esperava 400 para tipo não suportado, recebeu %d", wBad.Code)
 	}
 }
+
+func TestPhase5AdminLandingCMSEndpoints(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	mpClient := mercadopago.NewClient("APP_USR-TEST-TOKEN", "123456", "")
+	tmpDir := t.TempDir()
+	repo, err := database.NewSQLiteRepository(filepath.Join(tmpDir, "phase5.db"))
+	if err != nil {
+		t.Fatalf("erro ao criar repo: %v", err)
+	}
+	defer repo.Close()
+
+	jwtSecret := "phase5-jwt"
+	srv := NewServer(mpClient, repo, jwtSecret)
+	router := srv.SetupRouter()
+
+	userToken := registerTestUser(t, router)
+
+	// 1. Usuário comum recebe 403 Forbidden
+	reqForbid := httptest.NewRequest(http.MethodGet, "/api/admin/landing", nil)
+	reqForbid.Header.Set("Authorization", "Bearer "+userToken)
+	wForbid := httptest.NewRecorder()
+	router.ServeHTTP(wForbid, reqForbid)
+	if wForbid.Code != http.StatusForbidden {
+		t.Fatalf("esperava 403 para usuário comum em /api/admin/landing, recebeu %d", wForbid.Code)
+	}
+
+	adminUser, _ := repo.CreateUser(context.Background(), raffle.User{
+		Name: "Admin", CPF: "11144477735", Email: "admin@cms.com", WhatsApp: "11999990000", PasswordHash: "h", Role: raffle.UserRoleAdmin,
+	})
+	adminToken, _ := auth.GenerateToken(jwtSecret, adminUser.ID, string(raffle.UserRoleAdmin), time.Hour)
+
+	// 2. Criar bloco via POST /api/admin/landing
+	reqCreate := httptest.NewRequest(http.MethodPost, "/api/admin/landing", bytes.NewBufferString(`{
+		"type":"text","title":"Bloco CMS","content":"Conteúdo editável","active":true
+	}`))
+	reqCreate.Header.Set("Content-Type", "application/json")
+	reqCreate.Header.Set("Authorization", "Bearer "+adminToken)
+	wCreate := httptest.NewRecorder()
+	router.ServeHTTP(wCreate, reqCreate)
+	if wCreate.Code != http.StatusCreated {
+		t.Fatalf("esperava 201 ao criar bloco CMS, recebeu %d: %s", wCreate.Code, wCreate.Body.String())
+	}
+	var createResp struct {
+		Block raffle.LandingBlock `json:"block"`
+	}
+	_ = json.Unmarshal(wCreate.Body.Bytes(), &createResp)
+
+	// 3. Atualizar bloco via PUT /api/admin/landing/:id
+	reqUpd := httptest.NewRequest(http.MethodPut, "/api/admin/landing/"+createResp.Block.ID, bytes.NewBufferString(`{
+		"type":"text","title":"Bloco Atualizado","content":"Texto novo","active":true
+	}`))
+	reqUpd.Header.Set("Content-Type", "application/json")
+	reqUpd.Header.Set("Authorization", "Bearer "+adminToken)
+	wUpd := httptest.NewRecorder()
+	router.ServeHTTP(wUpd, reqUpd)
+	if wUpd.Code != http.StatusOK {
+		t.Fatalf("esperava 200 ao atualizar bloco CMS, recebeu %d", wUpd.Code)
+	}
+
+	// 4. Reordenar blocos via PUT /api/admin/landing/reorder
+	reqReorder := httptest.NewRequest(http.MethodPut, "/api/admin/landing/reorder", bytes.NewBufferString(`{"ids":["`+createResp.Block.ID+`"]}`))
+	reqReorder.Header.Set("Content-Type", "application/json")
+	reqReorder.Header.Set("Authorization", "Bearer "+adminToken)
+	wReorder := httptest.NewRecorder()
+	router.ServeHTTP(wReorder, reqReorder)
+	if wReorder.Code != http.StatusOK {
+		t.Fatalf("esperava 200 ao reordenar blocos, recebeu %d", wReorder.Code)
+	}
+
+	// 5. Excluir bloco via DELETE /api/admin/landing/:id
+	reqDel := httptest.NewRequest(http.MethodDelete, "/api/admin/landing/"+createResp.Block.ID, nil)
+	reqDel.Header.Set("Authorization", "Bearer "+adminToken)
+	wDel := httptest.NewRecorder()
+	router.ServeHTTP(wDel, reqDel)
+	if wDel.Code != http.StatusOK {
+		t.Fatalf("esperava 200 ao excluir bloco CMS, recebeu %d", wDel.Code)
+	}
+}

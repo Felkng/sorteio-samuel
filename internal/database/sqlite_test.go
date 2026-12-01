@@ -542,3 +542,56 @@ func TestAdminUpdateUserIncludingCPFAndLastAdminGuard(t *testing.T) {
 		t.Fatalf("usuário atualizado inesperadamente: %+v", updated)
 	}
 }
+
+func TestPhase5LandingBlocksCMSCRUDAndReorder(t *testing.T) {
+	repo := setupTestDB(t)
+	ctx := context.Background()
+
+	b1, err := repo.CreateLandingBlock(ctx, raffle.LandingBlock{
+		Type: "text", Title: "Capítulo Novo", Content: "Texto da história", Active: true,
+	})
+	if err != nil || b1.ID == "" {
+		t.Fatalf("erro ao criar bloco: %v", err)
+	}
+
+	// Ocultar bloco -> não aparece em ListLandingBlocks (público), mas aparece em ListAllLandingBlocks (admin)
+	updated, err := repo.UpdateLandingBlock(ctx, raffle.LandingBlock{
+		ID: b1.ID, Type: "text", Title: "Capítulo Editado", Content: "Novo texto", Active: false,
+	})
+	if err != nil || updated.Active || updated.Title != "Capítulo Editado" {
+		t.Fatalf("erro ao atualizar bloco: %+v err=%v", updated, err)
+	}
+
+	pubBlocks, _ := repo.ListLandingBlocks(ctx)
+	for _, pb := range pubBlocks {
+		if pb.ID == b1.ID {
+			t.Fatalf("bloco oculto não deveria aparecer em ListLandingBlocks")
+		}
+	}
+
+	allBlocks, _ := repo.ListAllLandingBlocks(ctx)
+	if len(allBlocks) < 2 {
+		t.Fatalf("esperava ao menos 2 blocos em ListAllLandingBlocks")
+	}
+
+	// Reordenar colocando b1 em primeiro
+	order := []string{b1.ID}
+	for _, blk := range allBlocks {
+		if blk.ID != b1.ID {
+			order = append(order, blk.ID)
+		}
+	}
+	if err := repo.ReorderLandingBlocks(ctx, order); err != nil {
+		t.Fatalf("erro ao reordenar blocos: %v", err)
+	}
+
+	reordered, _ := repo.ListAllLandingBlocks(ctx)
+	if reordered[0].ID != b1.ID || reordered[0].DisplayOrder != 1 {
+		t.Fatalf("esperava %s na posição 1, obteve %+v", b1.ID, reordered[0])
+	}
+
+	// Excluir bloco
+	if err := repo.DeleteLandingBlock(ctx, b1.ID); err != nil {
+		t.Fatalf("erro ao excluir bloco: %v", err)
+	}
+}

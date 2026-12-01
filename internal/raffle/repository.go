@@ -23,8 +23,9 @@ var (
 	ErrNoPaidTickets      = errors.New("não há bilhetes pagos neste sorteio para realizar a apuração")
 	ErrRaffleAlreadyDrawn = errors.New("este sorteio já foi apurado")
 	ErrTicketNotPaid      = errors.New("o número informado não está pago neste sorteio")
-	ErrUserNotFound       = errors.New("usuário não encontrado")
-	ErrLastAdminProtected = errors.New("não é possível remover o perfil de administrador do único admin ativo")
+	ErrUserNotFound         = errors.New("usuário não encontrado")
+	ErrLastAdminProtected   = errors.New("não é possível remover o perfil de administrador do único admin ativo")
+	ErrLandingBlockNotFound = errors.New("bloco da página inicial não encontrado")
 )
 
 type NumberStatus string
@@ -302,6 +303,13 @@ type Repository interface {
 	DrawRaffleWinner(ctx context.Context, raffleID, method string, externalNumber *int, notes string) (*DrawResult, error)
 	ListUsers(ctx context.Context, search string) ([]User, error)
 	AdminUpdateUser(ctx context.Context, id string, input AdminUserUpdateInput) (*User, error)
+
+	// Fase 5 — CMS da Landing Page (História do Samuel)
+	ListAllLandingBlocks(ctx context.Context) ([]LandingBlock, error)
+	CreateLandingBlock(ctx context.Context, block LandingBlock) (*LandingBlock, error)
+	UpdateLandingBlock(ctx context.Context, block LandingBlock) (*LandingBlock, error)
+	DeleteLandingBlock(ctx context.Context, id string) error
+	ReorderLandingBlocks(ctx context.Context, orderedIDs []string) error
 
 	// CheckAndReserve tenta reservar um número de forma transacional com TTL.
 	CheckAndReserve(ctx context.Context, number int, email, whatsapp string, amount float64, ttl time.Duration) (*Reservation, error)
