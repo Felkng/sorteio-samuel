@@ -32,6 +32,8 @@ import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import SearchIcon from '@mui/icons-material/Search';
 import CloseIcon from '@mui/icons-material/Close';
 import CollectionsOutlinedIcon from '@mui/icons-material/CollectionsOutlined';
+import ShuffleIcon from '@mui/icons-material/Shuffle';
+import TouchAppOutlinedIcon from '@mui/icons-material/TouchAppOutlined';
 import { Link as RouterLink, useNavigate, useParams } from 'react-router-dom';
 import {
   createRaffleOrder,
@@ -352,9 +354,14 @@ export default function RaffleDetailPage() {
                   size="small"
                   sx={{ fontWeight: 700 }}
                 />
-                {isUnlimited && (
-                  <Chip label="Faixa Ilimitada · Automática" variant="outlined" size="small" />
-                )}
+                <Chip
+                  size="small"
+                  variant="outlined"
+                  color={isUnlimited ? 'info' : 'default'}
+                  icon={isUnlimited ? <ShuffleIcon fontSize="small" /> : <TouchAppOutlinedIcon fontSize="small" />}
+                  label={isUnlimited ? 'Rifas aleatórias' : 'Rifas escolhidas'}
+                  sx={{ fontWeight: 600 }}
+                />
               </Stack>
               <Typography variant="h4" component="h1" gutterBottom>
                 {raffle.title}

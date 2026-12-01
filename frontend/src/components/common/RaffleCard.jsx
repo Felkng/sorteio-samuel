@@ -6,12 +6,15 @@ import {
   CardActions,
   CardContent,
   CardMedia,
+  Chip,
   Stack,
   Typography,
 } from '@mui/material';
 import ConfirmationNumberIcon from '@mui/icons-material/ConfirmationNumber';
 import VisibilityIcon from '@mui/icons-material/Visibility';
 import EmojiEventsIcon from '@mui/icons-material/EmojiEvents';
+import ShuffleIcon from '@mui/icons-material/Shuffle';
+import TouchAppOutlinedIcon from '@mui/icons-material/TouchAppOutlined';
 import { Link as RouterLink } from 'react-router-dom';
 import StatusBadge from './StatusBadge';
 
@@ -21,6 +24,7 @@ function formatCurrency(value) {
 
 export default function RaffleCard({ raffle }) {
   const isActive = raffle.status === 'active';
+  const isUnlimited = raffle.range_mode === 'unlimited';
 
   return (
     <Card
@@ -44,8 +48,18 @@ export default function RaffleCard({ raffle }) {
       )}
 
       <CardContent sx={{ flexGrow: 1 }}>
-        <Stack direction="row" justifyContent="space-between" alignItems="center" mb={1.5}>
-          <StatusBadge status={raffle.status} />
+        <Stack direction="row" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={1} mb={1.5}>
+          <Stack direction="row" spacing={0.75} alignItems="center" flexWrap="wrap" useFlexGap>
+            <StatusBadge status={raffle.status} />
+            <Chip
+              size="small"
+              variant="outlined"
+              color={isUnlimited ? 'info' : 'default'}
+              icon={isUnlimited ? <ShuffleIcon fontSize="small" /> : <TouchAppOutlinedIcon fontSize="small" />}
+              label={isUnlimited ? 'Rifas aleatórias' : 'Rifas escolhidas'}
+              sx={{ fontWeight: 600 }}
+            />
+          </Stack>
           <Typography variant="subtitle1" fontWeight={700} color="primary.dark">
             {formatCurrency(raffle.ticket_price)} / cota
           </Typography>
