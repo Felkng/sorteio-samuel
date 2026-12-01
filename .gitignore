@@ -13,6 +13,5 @@ sorteio_samuel
 .env.local
 .env.*.local
 
-# Banco de dados SQLite persistente
-data/*.db
-data/*.db-*
+# Dados locais persistentes (SQLite e uploads de mídia)
+data/
