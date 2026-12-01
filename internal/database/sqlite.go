@@ -1932,12 +1932,21 @@ func (r *SQLiteRepository) ListUsers(ctx context.Context, search string) ([]raff
 			ORDER BY created_at DESC LIMIT 100`)
 	} else {
 		like := "%" + strings.ToLower(q) + "%"
-		cpfDigits := "%" + auth.SanitizeCPF(q) + "%"
-		rows, err = r.db.QueryContext(ctx, `
-			SELECT id, name, cpf, email, whatsapp, password_hash, role, created_at, updated_at
-			FROM users
-			WHERE LOWER(name) LIKE ? OR LOWER(email) LIKE ? OR whatsapp LIKE ? OR (cpf != '' AND cpf LIKE ?)
-			ORDER BY created_at DESC LIMIT 100`, like, like, like, cpfDigits)
+		digits := auth.SanitizeCPF(q)
+		if digits != "" {
+			cpfLike := "%" + digits + "%"
+			rows, err = r.db.QueryContext(ctx, `
+				SELECT id, name, cpf, email, whatsapp, password_hash, role, created_at, updated_at
+				FROM users
+				WHERE LOWER(name) LIKE ? OR LOWER(email) LIKE ? OR whatsapp LIKE ? OR (cpf != '' AND cpf LIKE ?)
+				ORDER BY created_at DESC LIMIT 100`, like, like, like, cpfLike)
+		} else {
+			rows, err = r.db.QueryContext(ctx, `
+				SELECT id, name, cpf, email, whatsapp, password_hash, role, created_at, updated_at
+				FROM users
+				WHERE LOWER(name) LIKE ? OR LOWER(email) LIKE ? OR whatsapp LIKE ?
+				ORDER BY created_at DESC LIMIT 100`, like, like, like)
+		}
 	}
 	if err != nil {
 		return nil, fmt.Errorf("failed to list users: %w", err)
@@ -1953,4 +1962,86 @@ func (r *SQLiteRepository) ListUsers(ctx context.Context, search string) ([]raff
 		users = append(users, *u)
 	}
 	return users, nil
+}
+
+func (r *SQLiteRepository) AdminUpdateUser(ctx context.Context, id string, input raffle.AdminUserUpdateInput) (*raffle.User, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	existing, err := r.GetUserByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if existing == nil {
+		return nil, raffle.ErrUserNotFound
+	}
+
+	nameTrim := strings.TrimSpace(input.Name)
+	cpfDigits := auth.SanitizeCPF(input.CPF)
+	emailNorm := strings.ToLower(strings.TrimSpace(input.Email))
+	whatsTrim := strings.TrimSpace(input.WhatsApp)
+	role := input.Role
+	if role == "" {
+		role = existing.Role
+	}
+
+	if len(nameTrim) < 2 {
+		return nil, fmt.Errorf("%w: nome deve ter ao menos 2 caracteres", raffle.ErrInvalidOrderInput)
+	}
+	if !auth.ValidateCPF(cpfDigits) {
+		return nil, fmt.Errorf("%w: CPF inválido", raffle.ErrInvalidOrderInput)
+	}
+	if !strings.Contains(emailNorm, "@") {
+		return nil, fmt.Errorf("%w: e-mail inválido", raffle.ErrInvalidOrderInput)
+	}
+	if len(whatsTrim) < 8 {
+		return nil, fmt.Errorf("%w: WhatsApp inválido", raffle.ErrInvalidOrderInput)
+	}
+	if role != raffle.UserRoleUser && role != raffle.UserRoleAdmin {
+		return nil, fmt.Errorf("%w: perfil inválido (use user ou admin)", raffle.ErrInvalidOrderInput)
+	}
+
+	// Protege contra rebaixar o único administrador ativo
+	if existing.Role == raffle.UserRoleAdmin && role != raffle.UserRoleAdmin {
+		adminCount, err := r.CountAdmins(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if adminCount <= 1 {
+			return nil, raffle.ErrLastAdminProtected
+		}
+	}
+
+	now := time.Now().UTC().Truncate(time.Second)
+	var execErr error
+	if input.PasswordHash != "" {
+		_, execErr = r.db.ExecContext(ctx, `
+			UPDATE users
+			SET name = ?, cpf = ?, email = ?, whatsapp = ?, role = ?, password_hash = ?, updated_at = ?
+			WHERE id = ?`,
+			nameTrim, cpfDigits, emailNorm, whatsTrim, string(role), input.PasswordHash, now, id,
+		)
+	} else {
+		_, execErr = r.db.ExecContext(ctx, `
+			UPDATE users
+			SET name = ?, cpf = ?, email = ?, whatsapp = ?, role = ?, updated_at = ?
+			WHERE id = ?`,
+			nameTrim, cpfDigits, emailNorm, whatsTrim, string(role), now, id,
+		)
+	}
+	if execErr != nil {
+		errMsg := strings.ToLower(execErr.Error())
+		if strings.Contains(errMsg, "unique") {
+			if strings.Contains(errMsg, "cpf") {
+				return nil, fmt.Errorf("este CPF já está cadastrado em outra conta")
+			}
+			if strings.Contains(errMsg, "email") {
+				return nil, fmt.Errorf("este e-mail já está em uso por outra conta")
+			}
+			return nil, fmt.Errorf("CPF ou e-mail já cadastrado em outra conta")
+		}
+		return nil, fmt.Errorf("failed to admin update user: %w", execErr)
+	}
+
+	return r.GetUserByID(ctx, id)
 }

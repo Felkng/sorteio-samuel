@@ -23,6 +23,8 @@ var (
 	ErrNoPaidTickets      = errors.New("não há bilhetes pagos neste sorteio para realizar a apuração")
 	ErrRaffleAlreadyDrawn = errors.New("este sorteio já foi apurado")
 	ErrTicketNotPaid      = errors.New("o número informado não está pago neste sorteio")
+	ErrUserNotFound       = errors.New("usuário não encontrado")
+	ErrLastAdminProtected = errors.New("não é possível remover o perfil de administrador do único admin ativo")
 )
 
 type NumberStatus string
@@ -253,6 +255,15 @@ type DrawResult struct {
 	WinnerReceipt *Receipt `json:"winner_receipt,omitempty"`
 }
 
+type AdminUserUpdateInput struct {
+	Name         string
+	CPF          string
+	Email        string
+	WhatsApp     string
+	Role         UserRole
+	PasswordHash string // opcional: só altera se não vazio
+}
+
 // Repository define a interface de persistência do sorteio (compatível com SQLite e PostgreSQL).
 type Repository interface {
 	// Fase 1 — Landing Page e Catálogo de Sorteios
@@ -290,6 +301,7 @@ type Repository interface {
 	CloseRaffle(ctx context.Context, raffleID string) (*Raffle, error)
 	DrawRaffleWinner(ctx context.Context, raffleID, method string, externalNumber *int, notes string) (*DrawResult, error)
 	ListUsers(ctx context.Context, search string) ([]User, error)
+	AdminUpdateUser(ctx context.Context, id string, input AdminUserUpdateInput) (*User, error)
 
 	// CheckAndReserve tenta reservar um número de forma transacional com TTL.
 	CheckAndReserve(ctx context.Context, number int, email, whatsapp string, amount float64, ttl time.Duration) (*Reservation, error)

@@ -616,4 +616,52 @@ func TestPhase4AdminPanelEndpoints(t *testing.T) {
 	if drawResp.WinnerNumber != 5 || drawResp.Raffle.Status != raffle.RaffleStatusDrawn {
 		t.Fatalf("apuração inesperada: %+v", drawResp)
 	}
+
+	// 6. Listar e editar usuário (incluindo CPF) via PUT /api/admin/users/:id
+	reqListUsers := httptest.NewRequest(http.MethodGet, "/api/admin/users?q=participante", nil)
+	reqListUsers.Header.Set("Authorization", "Bearer "+adminToken)
+	wListUsers := httptest.NewRecorder()
+	router.ServeHTTP(wListUsers, reqListUsers)
+	if wListUsers.Code != http.StatusOK {
+		t.Fatalf("esperava 200 em GET /api/admin/users, recebeu %d", wListUsers.Code)
+	}
+	var usersResp struct {
+		Users []raffle.User `json:"users"`
+	}
+	_ = json.Unmarshal(wListUsers.Body.Bytes(), &usersResp)
+	if len(usersResp.Users) == 0 {
+		t.Fatalf("esperava ao menos 1 usuário na busca")
+	}
+	targetID := usersResp.Users[0].ID
+
+	// CPF inválido -> 400
+	reqBadCPF := httptest.NewRequest(http.MethodPut, "/api/admin/users/"+targetID, bytes.NewBufferString(`{
+		"name":"Nome Editado","cpf":"11111111111","email":"edit@teste.com","whatsapp":"11988887777","role":"user"
+	}`))
+	reqBadCPF.Header.Set("Content-Type", "application/json")
+	reqBadCPF.Header.Set("Authorization", "Bearer "+adminToken)
+	wBadCPF := httptest.NewRecorder()
+	router.ServeHTTP(wBadCPF, reqBadCPF)
+	if wBadCPF.Code != http.StatusBadRequest {
+		t.Fatalf("esperava 400 para CPF inválido, recebeu %d", wBadCPF.Code)
+	}
+
+	// Atualização válida alterando CPF -> 200
+	reqEditUser := httptest.NewRequest(http.MethodPut, "/api/admin/users/"+targetID, bytes.NewBufferString(`{
+		"name":"Participante Corrigido","cpf":"153.509.460-56","email":"corrigido@teste.com","whatsapp":"(11) 97777-8888","role":"user"
+	}`))
+	reqEditUser.Header.Set("Content-Type", "application/json")
+	reqEditUser.Header.Set("Authorization", "Bearer "+adminToken)
+	wEditUser := httptest.NewRecorder()
+	router.ServeHTTP(wEditUser, reqEditUser)
+	if wEditUser.Code != http.StatusOK {
+		t.Fatalf("esperava 200 ao editar usuário como admin, recebeu %d: %s", wEditUser.Code, wEditUser.Body.String())
+	}
+	var editUserResp struct {
+		User raffle.User `json:"user"`
+	}
+	_ = json.Unmarshal(wEditUser.Body.Bytes(), &editUserResp)
+	if editUserResp.User.CPF != "15350946056" || editUserResp.User.Name != "Participante Corrigido" {
+		t.Fatalf("dados do usuário não foram atualizados corretamente: %+v", editUserResp.User)
+	}
 }

@@ -494,3 +494,51 @@ func TestPhase4AdminRaffleCRUDPhysicalSaleDashboardAndDraw(t *testing.T) {
 		t.Fatalf("resultado da apuração incompleto: %+v", drawRes)
 	}
 }
+
+func TestAdminUpdateUserIncludingCPFAndLastAdminGuard(t *testing.T) {
+	repo := setupTestDB(t)
+	ctx := context.Background()
+
+	admin, err := repo.CreateUser(ctx, raffle.User{
+		Name: "Admin Unico", CPF: "11144477735", Email: "admin@teste.com", WhatsApp: "11999990000", PasswordHash: "h1", Role: raffle.UserRoleAdmin,
+	})
+	if err != nil {
+		t.Fatalf("erro ao criar admin: %v", err)
+	}
+	user, err := repo.CreateUser(ctx, raffle.User{
+		Name: "Participante", CPF: "52998224725", Email: "part@teste.com", WhatsApp: "11988881111", PasswordHash: "h2", Role: raffle.UserRoleUser,
+	})
+	if err != nil {
+		t.Fatalf("erro ao criar participante: %v", err)
+	}
+
+	// Rebaixar o único admin deve ser bloqueado
+	if _, err := repo.AdminUpdateUser(ctx, admin.ID, raffle.AdminUserUpdateInput{
+		Name: admin.Name, CPF: admin.CPF, Email: admin.Email, WhatsApp: admin.WhatsApp, Role: raffle.UserRoleUser,
+	}); err == nil {
+		t.Fatalf("esperava erro ao rebaixar o único admin ativo")
+	}
+
+	// Alterar CPF do participante para CPF já usado pelo admin deve falhar (conflito)
+	if _, err := repo.AdminUpdateUser(ctx, user.ID, raffle.AdminUserUpdateInput{
+		Name: user.Name, CPF: "111.444.777-35", Email: user.Email, WhatsApp: user.WhatsApp, Role: raffle.UserRoleUser,
+	}); err == nil {
+		t.Fatalf("esperava conflito para CPF duplicado")
+	}
+
+	// Alterar CPF, nome, email e role do participante com sucesso
+	updated, err := repo.AdminUpdateUser(ctx, user.ID, raffle.AdminUserUpdateInput{
+		Name:         "Participante Editado",
+		CPF:          "153.509.460-56",
+		Email:        "part.editado@teste.com",
+		WhatsApp:     "(11) 97777-6666",
+		Role:         raffle.UserRoleAdmin,
+		PasswordHash: "new-hash",
+	})
+	if err != nil {
+		t.Fatalf("erro ao atualizar usuário como admin: %v", err)
+	}
+	if updated.CPF != "15350946056" || updated.Name != "Participante Editado" || updated.Role != raffle.UserRoleAdmin || updated.PasswordHash != "new-hash" {
+		t.Fatalf("usuário atualizado inesperadamente: %+v", updated)
+	}
+}

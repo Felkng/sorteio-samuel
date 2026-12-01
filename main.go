@@ -86,6 +86,15 @@ type AdminDrawRequest struct {
 	Notes          string `json:"notes"`
 }
 
+type AdminUpdateUserRequest struct {
+	Name        string `json:"name" binding:"required,min=2"`
+	CPF         string `json:"cpf" binding:"required"`
+	Email       string `json:"email" binding:"required,email"`
+	WhatsApp    string `json:"whatsapp" binding:"required,min=8"`
+	Role        string `json:"role"`
+	NewPassword string `json:"new_password"`
+}
+
 type Server struct {
 	mpClient   *mercadopago.Client
 	raffleRepo raffle.Repository
@@ -163,6 +172,7 @@ func (s *Server) SetupRouter() *gin.Engine {
 		adminGroup.POST("/raffles/:id/close", s.handleAdminCloseRaffle)
 		adminGroup.POST("/raffles/:id/draw", s.handleAdminDrawRaffle)
 		adminGroup.GET("/users", s.handleAdminListUsers)
+		adminGroup.PUT("/users/:id", s.handleAdminUpdateUser)
 		adminGroup.GET("/receipts/validate/:hash", s.handleAdminValidateReceipt)
 	}
 
@@ -762,6 +772,61 @@ func (s *Server) handleAdminListUsers(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"users": users})
+}
+
+func (s *Server) handleAdminUpdateUser(c *gin.Context) {
+	id := c.Param("id")
+	var req AdminUpdateUserRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "dados inválidos: verifique nome, CPF, WhatsApp e e-mail"})
+		return
+	}
+
+	if !auth.ValidateCPF(req.CPF) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "CPF inválido"})
+		return
+	}
+
+	var passwordHash string
+	if strings.TrimSpace(req.NewPassword) != "" {
+		if len(req.NewPassword) < 6 {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "a nova senha deve ter no mínimo 6 caracteres"})
+			return
+		}
+		h, err := auth.HashPassword(req.NewPassword)
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "erro ao processar nova senha"})
+			return
+		}
+		passwordHash = h
+	}
+
+	updated, err := s.raffleRepo.AdminUpdateUser(c.Request.Context(), id, raffle.AdminUserUpdateInput{
+		Name:         req.Name,
+		CPF:          req.CPF,
+		Email:        req.Email,
+		WhatsApp:     req.WhatsApp,
+		Role:         raffle.UserRole(strings.TrimSpace(req.Role)),
+		PasswordHash: passwordHash,
+	})
+	if err != nil {
+		switch {
+		case errors.Is(err, raffle.ErrUserNotFound):
+			c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+		case errors.Is(err, raffle.ErrInvalidOrderInput):
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		case errors.Is(err, raffle.ErrLastAdminProtected):
+			c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
+		default:
+			c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
+		}
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"message": "Usuário atualizado com sucesso",
+		"user":    updated,
+	})
 }
 
 func (s *Server) handleListNumbers(c *gin.Context) {
