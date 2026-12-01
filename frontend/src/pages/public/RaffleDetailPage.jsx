@@ -765,7 +765,7 @@ export default function RaffleDetailPage() {
                   Seus bilhetes estão confirmados!
                 </Typography>
                 <Typography variant="body2" color="text.secondary">
-                  Abaixo estão seus comprovantes individuais com QR Code e assinatura antifraude. Eles também ficam salvos no seu Perfil.
+                  Abaixo estão seus comprovantes individuais com QR Code e código de autenticidade. Eles também ficam salvos no seu Perfil.
                 </Typography>
               </Box>
               {orderReceipts.map((rc) => (

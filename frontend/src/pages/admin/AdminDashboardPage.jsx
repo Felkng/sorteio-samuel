@@ -121,7 +121,7 @@ export default function AdminDashboardPage() {
             <StatCard
               label="VENDAS PIX ONLINE"
               value={formatBRL(dashboard.online_revenue)}
-              helper="Confirmadas via checkout automático"
+              helper="Confirmadas via PIX no site"
               icon={<QrCode2Icon />}
               accent="info.main"
             />

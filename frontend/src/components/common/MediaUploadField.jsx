@@ -133,7 +133,7 @@ export default function MediaUploadField({ value = [], onChange, label = 'Imagen
           <Stack direction="row" spacing={0.75} alignItems="center" justifyContent="center" flexWrap="wrap">
             <ContentPasteIcon sx={{ fontSize: 15, color: 'text.secondary' }} />
             <Typography variant="caption" color="text.secondary">
-              Você também pode clicar nesta área e pressionar <strong>Ctrl+V</strong> para colar do clipboard (máx. 15 MB).
+              Você também pode clicar nesta área e pressionar <strong>Ctrl+V</strong> para colar uma imagem copiada (máx. 15 MB).
             </Typography>
           </Stack>
           <Button

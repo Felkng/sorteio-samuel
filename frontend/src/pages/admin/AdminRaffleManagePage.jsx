@@ -630,7 +630,7 @@ export default function AdminRaffleManagePage() {
                         </Typography>
                       )}
                       <Typography variant="body2" color="text.secondary">
-                        Método: {raffle.draw_method === 'system_random' ? 'Sorteio Criptográfico (crypto/rand)' : 'Sorteio Físico / Externo'}
+                        Método: {raffle.draw_method === 'system_random' ? 'Sorteio Automático pelo Sistema' : 'Sorteio Físico'}
                         {raffle.draw_notes ? ` · ${raffle.draw_notes}` : ''}
                       </Typography>
                     </Paper>
@@ -678,12 +678,12 @@ export default function AdminRaffleManagePage() {
                             <FormControlLabel
                               value="system_random"
                               control={<Radio />}
-                              label="Sorteio Automático pelo Sistema (crypto/rand — apenas números pagos)"
+                              label="Sorteio Automático pelo Sistema "
                             />
                             <FormControlLabel
                               value="physical_external"
                               control={<Radio />}
-                              label="Sorteio Físico / Externo (ex: Loteria Federal ou globo presencial)"
+                              label="Sorteio Físico"
                             />
                           </RadioGroup>
 
@@ -700,7 +700,7 @@ export default function AdminRaffleManagePage() {
 
                           <TextField
                             label="Observação / Auditoria (opcional)"
-                            placeholder="Ex: Apurado ao vivo no Instagram / Concurso Loteria Federal"
+                            placeholder="Ex: Apurado ao vivo no Instagram"
                             multiline
                             minRows={2}
                             size="small"

@@ -282,7 +282,7 @@ export default function AdminUsersPage() {
                 value={cpf}
                 onChange={(e) => setCpf(formatCPF(e.target.value))}
                 inputProps={{ maxLength: 14, inputMode: 'numeric' }}
-                helperText="Editável pelo administrador (validado matematicamente)"
+                helperText="Editável pelo administrador"
               />
               <TextField
                 label="WhatsApp com DDD"

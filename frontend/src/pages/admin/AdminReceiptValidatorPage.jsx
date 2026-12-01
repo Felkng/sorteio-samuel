@@ -48,7 +48,7 @@ export default function AdminReceiptValidatorPage() {
     async (rawHash) => {
       const cleaned = String(rawHash || '').trim();
       if (!cleaned) {
-        notifyError('Informe ou escaneie o código SHA-256 do comprovante.');
+        notifyError('Informe ou escaneie o código do comprovante.');
         return;
       }
       setHashInput(cleaned);
@@ -87,7 +87,7 @@ export default function AdminReceiptValidatorPage() {
   return (
     <AdminLayout
       title="Validador de Comprovantes"
-      subtitle="Aponte a câmera para o QR Code do comprovante ou cole a assinatura HMAC-SHA256 para conferir a autenticidade em tempo real."
+      subtitle="Aponte a câmera para o QR Code do comprovante ou cole o código de autenticidade para conferir a validade em tempo real."
     >
       <Stack spacing={3} maxWidth={780}>
         <Paper variant="outlined" sx={{ p: { xs: 2.5, sm: 3.5 }, borderRadius: 2 }}>
@@ -124,8 +124,8 @@ export default function AdminReceiptValidatorPage() {
             <Box component="form" onSubmit={handleSubmit}>
               <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
                 <TextField
-                  label="Código SHA-256 do Comprovante"
-                  placeholder="Cole aqui o hash de 64 caracteres..."
+                  label="Código do Comprovante"
+                  placeholder="Cole aqui o código de autenticidade do comprovante..."
                   value={hashInput}
                   onChange={(e) => setHashInput(e.target.value)}
                   fullWidth
@@ -165,7 +165,7 @@ export default function AdminReceiptValidatorPage() {
                         Comprovante Autêntico
                       </Typography>
                       <Typography variant="caption" color="text.secondary">
-                        Assinatura HMAC-SHA256 verificada com sucesso na base oficial.
+                        Comprovante verificado e confirmado com sucesso.
                       </Typography>
                     </Box>
                   </Stack>

@@ -43,7 +43,7 @@ export default function QrScanner({ active, onScan, onError }) {
         if (cancelled) return;
         setStarting(false);
         const message =
-          'Não foi possível acessar a câmera. Verifique as permissões do navegador ou valide digitando o código SHA-256 manualmente.';
+          'Não foi possível acessar a câmera. Verifique as permissões do navegador ou valide digitando o código de verificação manualmente.';
         setCameraError(message);
         onError?.(err?.message || message);
       });

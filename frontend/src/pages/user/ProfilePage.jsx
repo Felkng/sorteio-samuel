@@ -289,7 +289,7 @@ export default function ProfilePage() {
                           </Stack>
 
                           <Typography variant="caption" color="text.secondary" sx={{ fontFamily: 'monospace' }}>
-                            SHA: {rc.auth_hash?.slice(0, 18)}...
+                            Código: {rc.auth_hash?.slice(0, 18)}...
                           </Typography>
 
                           <Button

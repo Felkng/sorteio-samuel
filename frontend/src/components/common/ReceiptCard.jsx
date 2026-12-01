@@ -38,7 +38,7 @@ export default function ReceiptCard({ receipt, compact = false }) {
   const handleCopyHash = async () => {
     try {
       await navigator.clipboard.writeText(receipt.auth_hash);
-      notifySuccess('Código SHA-256 copiado para a área de transferência!');
+      notifySuccess('Código de autenticidade copiado!');
     } catch {
       notifyError('Não foi possível copiar o código.');
     }
@@ -135,7 +135,7 @@ export default function ReceiptCard({ receipt, compact = false }) {
 
             <Box>
               <Typography variant="caption" color="text.secondary" display="block">
-                Assinatura Antifraude (HMAC-SHA256)
+                Código de Autenticidade
               </Typography>
               <Typography
                 variant="caption"
@@ -164,7 +164,7 @@ export default function ReceiptCard({ receipt, compact = false }) {
             startIcon={<ContentCopyIcon fontSize="small" />}
             onClick={handleCopyHash}
           >
-            Copiar SHA
+            Copiar Código
           </Button>
           {!compact && (
             <Button

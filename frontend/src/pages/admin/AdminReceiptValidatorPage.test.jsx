@@ -82,7 +82,7 @@ describe('AdminReceiptValidatorPage (/admin/validar)', () => {
 
     renderValidator({ id: 'adm-1', name: 'Admin', role: 'admin' });
 
-    await user.type(screen.getByLabelText(/Código SHA-256 do Comprovante/i), 'hashinvalido');
+    await user.type(screen.getByLabelText(/Código do Comprovante/i), 'hashinvalido');
     await user.click(screen.getByRole('button', { name: /^Validar$/i }));
 
     await waitFor(() => {
