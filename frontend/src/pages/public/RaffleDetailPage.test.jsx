@@ -181,8 +181,16 @@ describe('RaffleDetailPage (/sorteios/:id)', () => {
 
     await waitFor(() => {
       expect(screen.getByText('#1')).toBeInTheDocument();
-      expect(screen.getByAltText(/1º Sorteio Solidário - foto 1/i)).toHaveAttribute('src', 'https://exemplo.com/capa.jpg');
+      expect(screen.getByAltText(/Capa do sorteio 1º Sorteio Solidário/i)).toHaveAttribute('src', 'https://exemplo.com/capa.jpg');
+    });
+
+    await user.click(screen.getByRole('button', { name: /Visualizar imagens da premiação/i }));
+    await waitFor(() => {
       expect(screen.getByAltText(/1º Sorteio Solidário - foto 2/i)).toHaveAttribute('src', '/uploads/premio.png');
+    });
+    await user.click(screen.getByRole('button', { name: /^Fechar$/i }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     });
 
     await user.type(screen.getByLabelText(/Pesquisar número/i), '17');

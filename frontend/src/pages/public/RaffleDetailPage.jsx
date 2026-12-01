@@ -31,6 +31,7 @@ import QrCode2Icon from '@mui/icons-material/QrCode2';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import SearchIcon from '@mui/icons-material/Search';
 import CloseIcon from '@mui/icons-material/Close';
+import CollectionsOutlinedIcon from '@mui/icons-material/CollectionsOutlined';
 import { Link as RouterLink, useNavigate, useParams } from 'react-router-dom';
 import {
   createRaffleOrder,
@@ -64,10 +65,10 @@ export default function RaffleDetailPage() {
   const [quantity, setQuantity] = useState(5);
   const [submitting, setSubmitting] = useState(false);
 
-  // Busca automática com debounce na grade fixa e lightbox de imagem do prêmio
+  // Busca automática com debounce na grade fixa e galeria de mídias do prêmio
   const [numberSearch, setNumberSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
-  const [lightboxImage, setLightboxImage] = useState('');
+  const [openGalleryDialog, setOpenGalleryDialog] = useState(false);
 
   useEffect(() => {
     const handle = setTimeout(() => {
@@ -200,6 +201,11 @@ export default function RaffleDetailPage() {
     return items;
   }, [raffle]);
 
+  const coverImage = useMemo(() => {
+    if (raffle?.cover_image_url) return raffle.cover_image_url;
+    return raffleMedia.find((m) => m.type === 'image')?.url || '';
+  }, [raffle, raffleMedia]);
+
   const visibleFixedNumbers = useMemo(() => {
     if (isUnlimited) return [];
     const all = Array.from({ length: totalFixedNumbers }, (_, i) => rangeStart + i);
@@ -312,119 +318,101 @@ export default function RaffleDetailPage() {
         Voltar para Sorteios
       </Button>
 
-      {/* Cabeçalho do sorteio */}
-      <Paper elevation={0} sx={{ p: 3, mb: 4, borderRadius: 3, border: '1px solid', borderColor: 'divider' }}>
-        <Grid container spacing={2} alignItems="center">
-          <Grid item xs={12} md={7}>
-            <Stack direction="row" spacing={1.5} alignItems="center" mb={1} flexWrap="wrap" useFlexGap>
-              <StatusBadge status={raffle.status} />
-              <Chip
-                label={`PIX de ${formatBRL(ticketPrice)} por cota`}
-                color="secondary"
-                size="small"
-                sx={{ fontWeight: 700 }}
-              />
-              {isUnlimited && (
-                <Chip label="Faixa Ilimitada · Automática" variant="outlined" size="small" />
-              )}
-            </Stack>
-            <Typography variant="h4" component="h1" gutterBottom>
-              {raffle.title}
-            </Typography>
-            <Typography variant="body1" color="text.secondary" sx={{ whiteSpace: 'pre-line' }}>
-              {raffle.description}
-            </Typography>
-          </Grid>
+      {/* Cabeçalho do sorteio com imagem de capa acima do título */}
+      <Paper
+        elevation={0}
+        sx={{ mb: 4, borderRadius: 2, border: '1px solid', borderColor: 'divider', overflow: 'hidden' }}
+      >
+        {coverImage && (
+          <Box
+            component="img"
+            src={coverImage}
+            alt={`Capa do sorteio ${raffle.title}`}
+            onClick={() => raffleMedia.length > 0 && setOpenGalleryDialog(true)}
+            sx={{
+              width: '100%',
+              height: { xs: 200, sm: 260, md: 320 },
+              objectFit: 'cover',
+              display: 'block',
+              cursor: raffleMedia.length > 0 ? 'pointer' : 'default',
+              borderBottom: '1px solid',
+              borderColor: 'divider',
+            }}
+          />
+        )}
 
-          {isActive && (
-            <Grid item xs={12} md={5}>
-              <Stack
-                direction="row"
-                spacing={1}
-                flexWrap="wrap"
-                justifyContent={{ xs: 'flex-start', md: 'flex-end' }}
-                useFlexGap
-              >
-                {!isUnlimited && (
-                  <Chip
-                    icon={<ConfirmationNumberIcon />}
-                    label={`Disponíveis: ${countAvailable}`}
-                    color="primary"
-                    variant="outlined"
-                    sx={{ fontWeight: 700 }}
-                  />
+        <Box sx={{ p: 3 }}>
+          <Grid container spacing={2} alignItems="center">
+            <Grid item xs={12} md={7}>
+              <Stack direction="row" spacing={1.5} alignItems="center" mb={1} flexWrap="wrap" useFlexGap>
+                <StatusBadge status={raffle.status} />
+                <Chip
+                  label={`PIX de ${formatBRL(ticketPrice)} por cota`}
+                  color="secondary"
+                  size="small"
+                  sx={{ fontWeight: 700 }}
+                />
+                {isUnlimited && (
+                  <Chip label="Faixa Ilimitada · Automática" variant="outlined" size="small" />
                 )}
-                <Chip
-                  icon={<HourglassEmptyIcon />}
-                  label={`Reservados: ${countPending}`}
-                  color="warning"
-                  sx={{ fontWeight: 700 }}
-                />
-                <Chip
-                  icon={<CheckCircleOutlineIcon />}
-                  label={`Pagos: ${countPaid}`}
-                  color="primary"
-                  sx={{ fontWeight: 700 }}
-                />
               </Stack>
-            </Grid>
-          )}
-        </Grid>
+              <Typography variant="h4" component="h1" gutterBottom>
+                {raffle.title}
+              </Typography>
+              <Typography variant="body1" color="text.secondary" sx={{ whiteSpace: 'pre-line' }}>
+                {raffle.description}
+              </Typography>
 
-        {/* Galeria de imagens e vídeos do prêmio (anexados pelo Admin) */}
-        {raffleMedia.length > 0 && (
-          <Box sx={{ mt: 3, pt: 3, borderTop: '1px solid', borderColor: 'divider' }}>
-            <Box
-              sx={{
-                display: 'grid',
-                gridTemplateColumns: {
-                  xs: '1fr',
-                  sm: raffleMedia.length === 1 ? 'minmax(0, 480px)' : 'repeat(2, 1fr)',
-                  md: raffleMedia.length === 1 ? 'minmax(0, 520px)' : 'repeat(3, 1fr)',
-                },
-                gap: 2,
-              }}
-            >
-              {raffleMedia.map((item, idx) => (
-                <Paper
-                  key={`${item.url}-${idx}`}
+              {raffleMedia.length > 0 && (
+                <Button
                   variant="outlined"
-                  sx={{
-                    borderRadius: 2,
-                    overflow: 'hidden',
-                    aspectRatio: '16 / 10',
-                    bgcolor: 'action.hover',
-                    cursor: item.type === 'video' ? 'default' : 'pointer',
-                  }}
-                  onClick={() => item.type !== 'video' && setLightboxImage(item.url)}
+                  size="small"
+                  startIcon={<CollectionsOutlinedIcon fontSize="small" />}
+                  onClick={() => setOpenGalleryDialog(true)}
+                  sx={{ mt: 2, borderRadius: 2 }}
                 >
-                  {item.type === 'video' ? (
-                    <Box
-                      component="video"
-                      src={item.url}
-                      controls
-                      sx={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
-                    />
-                  ) : (
-                    <Box
-                      component="img"
-                      src={item.url}
-                      alt={`${raffle.title} - foto ${idx + 1}`}
-                      sx={{
-                        width: '100%',
-                        height: '100%',
-                        objectFit: 'cover',
-                        display: 'block',
-                        transition: 'transform 0.25s ease',
-                        '&:hover': { transform: 'scale(1.03)' },
-                      }}
+                  {raffleMedia.length > 1
+                    ? `Visualizar imagens da premiação (${raffleMedia.length})`
+                    : 'Visualizar imagens da premiação'}
+                </Button>
+              )}
+            </Grid>
+
+            {isActive && (
+              <Grid item xs={12} md={5}>
+                <Stack
+                  direction="row"
+                  spacing={1}
+                  flexWrap="wrap"
+                  justifyContent={{ xs: 'flex-start', md: 'flex-end' }}
+                  useFlexGap
+                >
+                  {!isUnlimited && (
+                    <Chip
+                      icon={<ConfirmationNumberIcon />}
+                      label={`Disponíveis: ${countAvailable}`}
+                      color="primary"
+                      variant="outlined"
+                      sx={{ fontWeight: 700 }}
                     />
                   )}
-                </Paper>
-              ))}
-            </Box>
-          </Box>
-        )}
+                  <Chip
+                    icon={<HourglassEmptyIcon />}
+                    label={`Reservados: ${countPending}`}
+                    color="warning"
+                    sx={{ fontWeight: 700 }}
+                  />
+                  <Chip
+                    icon={<CheckCircleOutlineIcon />}
+                    label={`Pagos: ${countPaid}`}
+                    color="primary"
+                    sx={{ fontWeight: 700 }}
+                  />
+                </Stack>
+              </Grid>
+            )}
+          </Grid>
+        </Box>
       </Paper>
 
       {/* Sorteio encerrado / sorteado */}
@@ -812,18 +800,51 @@ export default function RaffleDetailPage() {
         </DialogActions>
       </Dialog>
 
-      {/* Lightbox de imagem do prêmio */}
-      <Dialog open={Boolean(lightboxImage)} onClose={() => setLightboxImage('')} maxWidth="md" fullWidth>
-        <DialogContent sx={{ p: 1, bgcolor: '#000', textAlign: 'center' }}>
-          {lightboxImage && (
-            <Box
-              component="img"
-              src={lightboxImage}
-              alt="Visualização ampliada do prêmio"
-              sx={{ maxWidth: '100%', maxHeight: '80vh', objectFit: 'contain', display: 'block', mx: 'auto' }}
-            />
-          )}
+      {/* Modal Galeria de Imagens e Vídeos da Premiação */}
+      <Dialog
+        open={openGalleryDialog}
+        onClose={() => setOpenGalleryDialog(false)}
+        maxWidth="md"
+        fullWidth
+      >
+        <DialogTitle sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontWeight: 700 }}>
+          <span>Premiação — {raffle.title}</span>
+          <IconButton size="small" onClick={() => setOpenGalleryDialog(false)} aria-label="Fechar galeria">
+            <CloseIcon fontSize="small" />
+          </IconButton>
+        </DialogTitle>
+        <DialogContent dividers>
+          <Stack spacing={2.5}>
+            {raffleMedia.map((item, idx) => (
+              <Paper
+                key={`${item.url}-${idx}`}
+                variant="outlined"
+                sx={{ borderRadius: 2, overflow: 'hidden', bgcolor: 'action.hover' }}
+              >
+                {item.type === 'video' ? (
+                  <Box
+                    component="video"
+                    src={item.url}
+                    controls
+                    sx={{ width: '100%', maxHeight: '70vh', display: 'block', bgcolor: '#000' }}
+                  />
+                ) : (
+                  <Box
+                    component="img"
+                    src={item.url}
+                    alt={`${raffle.title} - foto ${idx + 1}`}
+                    sx={{ width: '100%', maxHeight: '70vh', objectFit: 'contain', display: 'block', mx: 'auto' }}
+                  />
+                )}
+              </Paper>
+            ))}
+          </Stack>
         </DialogContent>
+        <DialogActions sx={{ p: 2 }}>
+          <Button onClick={() => setOpenGalleryDialog(false)} variant="contained" sx={{ borderRadius: 2 }}>
+            Fechar
+          </Button>
+        </DialogActions>
       </Dialog>
     </Container>
   );
