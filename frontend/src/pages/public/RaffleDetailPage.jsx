@@ -439,66 +439,110 @@ export default function RaffleDetailPage() {
           )}
         </Paper>
       ) : isUnlimited ? (
-        /* Modo Faixa Ilimitada: Seletor de Quantidade */
+        /* Modo Faixa Ilimitada: Seção integrada em largura total */
         <Paper
           elevation={0}
-          sx={{ p: { xs: 3, md: 4 }, borderRadius: 2, border: '1px solid', borderColor: 'divider', maxWidth: 600, mx: 'auto' }}
+          sx={{
+            p: { xs: 2.5, md: 3.5 },
+            borderRadius: 2,
+            border: '1px solid',
+            borderColor: 'divider',
+            width: '100%',
+          }}
         >
-          <Stack spacing={3}>
-            <Box>
-              <Typography variant="h6" fontWeight={700} gutterBottom>
-                Escolha quantas cotas deseja comprar
-              </Typography>
-              <Typography variant="body2" color="text.secondary">
-                Seus números da sorte exclusivos serão gerados automaticamente no ato da reserva, com 1 QR Code PIX unificado e comprovantes individuais.
-              </Typography>
-            </Box>
-
-            <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
-              {[1, 5, 10, 20].map((preset) => (
-                <Button
-                  key={preset}
-                  variant={Number(quantity) === preset ? 'contained' : 'outlined'}
-                  onClick={() => setQuantity(preset)}
-                  sx={{ borderRadius: 2, minWidth: 72 }}
-                >
-                  +{preset}
-                </Button>
-              ))}
-            </Stack>
-
-            <TextField
-              label="Quantidade de cotas"
-              type="number"
-              value={quantity}
-              onChange={(e) => setQuantity(Math.max(1, Math.min(500, parseInt(e.target.value || '1', 10))))}
-              inputProps={{ min: 1, max: 500 }}
-              fullWidth
-            />
-
-            <Divider />
-
-            <Stack direction="row" justifyContent="space-between" alignItems="center">
+          <Box
+            sx={{
+              display: 'grid',
+              gridTemplateColumns: { xs: '1fr', md: '1.35fr 1fr' },
+              gap: { xs: 3, md: 4 },
+              alignItems: 'center',
+            }}
+          >
+            {/* Coluna esquerda: seleção de quantidade */}
+            <Stack spacing={2.5} sx={{ minWidth: 0 }}>
               <Box>
-                <Typography variant="caption" color="text.secondary">
-                  Valor total ({quantity} {Number(quantity) === 1 ? 'cota' : 'cotas'})
+                <Typography variant="h6" fontWeight={700} gutterBottom>
+                  Escolha quantas cotas deseja comprar
                 </Typography>
-                <Typography variant="h5" fontWeight={700} color="primary.main">
-                  {formatBRL(unlimitedTotal)}
+                <Typography variant="body2" color="text.secondary">
+                  Seus números da sorte exclusivos serão gerados automaticamente no ato da reserva, com 1 QR Code PIX unificado e comprovantes individuais.
                 </Typography>
               </Box>
-              <Button
-                variant="contained"
-                size="large"
-                disabled={submitting}
-                onClick={handleCheckout}
-                startIcon={submitting ? <CircularProgress size={18} color="inherit" /> : <QrCode2Icon />}
-                sx={{ borderRadius: 2, px: 3.5 }}
-              >
-                {submitting ? 'Gerando PIX...' : 'Gerar PIX Unificado'}
-              </Button>
+
+              <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+                {[1, 5, 10, 20, 50].map((preset) => (
+                  <Button
+                    key={preset}
+                    variant={Number(quantity) === preset ? 'contained' : 'outlined'}
+                    onClick={() => setQuantity(preset)}
+                    sx={{ borderRadius: 2, minWidth: 68 }}
+                  >
+                    +{preset}
+                  </Button>
+                ))}
+              </Stack>
+
+              <TextField
+                label="Quantidade de cotas"
+                type="number"
+                size="small"
+                value={quantity}
+                onChange={(e) => setQuantity(Math.max(1, Math.min(500, parseInt(e.target.value || '1', 10))))}
+                inputProps={{ min: 1, max: 500 }}
+                sx={{ maxWidth: 260 }}
+              />
             </Stack>
-          </Stack>
+
+            {/* Coluna direita: resumo e ação PIX */}
+            <Box
+              sx={{
+                p: { xs: 2.5, md: 3 },
+                borderRadius: 2,
+                border: '1px solid',
+                borderColor: 'divider',
+                bgcolor: 'action.hover',
+              }}
+            >
+              <Stack spacing={2}>
+                <Stack direction="row" justifyContent="space-between" alignItems="center">
+                  <Typography variant="body2" color="text.secondary">
+                    Quantidade
+                  </Typography>
+                  <Typography variant="body2" fontWeight={600}>
+                    {quantity} {Number(quantity) === 1 ? 'cota' : 'cotas'}
+                  </Typography>
+                </Stack>
+                <Stack direction="row" justifyContent="space-between" alignItems="center">
+                  <Typography variant="body2" color="text.secondary">
+                    Valor unitário
+                  </Typography>
+                  <Typography variant="body2" fontWeight={600}>
+                    {formatBRL(ticketPrice)}
+                  </Typography>
+                </Stack>
+                <Divider />
+                <Stack direction="row" justifyContent="space-between" alignItems="baseline">
+                  <Typography variant="subtitle2" color="text.secondary">
+                    Total a pagar
+                  </Typography>
+                  <Typography variant="h5" fontWeight={700} color="primary.main">
+                    {formatBRL(unlimitedTotal)}
+                  </Typography>
+                </Stack>
+                <Button
+                  variant="contained"
+                  size="large"
+                  fullWidth
+                  disabled={submitting}
+                  onClick={handleCheckout}
+                  startIcon={submitting ? <CircularProgress size={18} color="inherit" /> : <QrCode2Icon />}
+                  sx={{ borderRadius: 2, py: 1.25 }}
+                >
+                  {submitting ? 'Gerando PIX...' : 'Gerar PIX Unificado'}
+                </Button>
+              </Stack>
+            </Box>
+          </Box>
         </Paper>
       ) : (
         /* Modo Faixa Fixa: Grade com Seleção Múltipla e Busca Automática (Debounce) */
