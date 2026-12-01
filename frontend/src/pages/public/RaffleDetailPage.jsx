@@ -179,15 +179,25 @@ export default function RaffleDetailPage() {
 
   const raffleMedia = useMemo(() => {
     if (!raffle) return [];
+    const items = [];
+    const seen = new Set();
     try {
       const meta = JSON.parse(raffle.metadata_json || '{}');
-      if (Array.isArray(meta.media) && meta.media.length > 0) {
-        return meta.media;
+      if (Array.isArray(meta.media)) {
+        meta.media.forEach((m) => {
+          if (m?.url && !seen.has(m.url)) {
+            seen.add(m.url);
+            items.push({ url: m.url, type: m.type || 'image' });
+          }
+        });
       }
     } catch {
       // ignore invalid json
     }
-    return [];
+    if (raffle.cover_image_url && !seen.has(raffle.cover_image_url)) {
+      items.unshift({ url: raffle.cover_image_url, type: 'image' });
+    }
+    return items;
   }, [raffle]);
 
   const visibleFixedNumbers = useMemo(() => {
@@ -321,7 +331,7 @@ export default function RaffleDetailPage() {
             <Typography variant="h4" component="h1" gutterBottom>
               {raffle.title}
             </Typography>
-            <Typography variant="body1" color="text.secondary">
+            <Typography variant="body1" color="text.secondary" sx={{ whiteSpace: 'pre-line' }}>
               {raffle.description}
             </Typography>
           </Grid>

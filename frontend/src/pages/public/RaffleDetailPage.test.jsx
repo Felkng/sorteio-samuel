@@ -166,6 +166,7 @@ describe('RaffleDetailPage (/sorteios/:id)', () => {
         id: 'raffle-samuel-01',
         title: '1º Sorteio Solidário',
         description: 'Prêmio especial',
+        cover_image_url: 'https://exemplo.com/capa.jpg',
         ticket_price: 1.0,
         range_mode: 'fixed',
         range_start: 1,
@@ -180,7 +181,8 @@ describe('RaffleDetailPage (/sorteios/:id)', () => {
 
     await waitFor(() => {
       expect(screen.getByText('#1')).toBeInTheDocument();
-      expect(screen.getByAltText(/1º Sorteio Solidário - foto 1/i)).toHaveAttribute('src', '/uploads/premio.png');
+      expect(screen.getByAltText(/1º Sorteio Solidário - foto 1/i)).toHaveAttribute('src', 'https://exemplo.com/capa.jpg');
+      expect(screen.getByAltText(/1º Sorteio Solidário - foto 2/i)).toHaveAttribute('src', '/uploads/premio.png');
     });
 
     await user.type(screen.getByLabelText(/Pesquisar número/i), '17');
