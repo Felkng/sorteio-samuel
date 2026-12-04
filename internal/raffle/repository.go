@@ -311,6 +311,11 @@ type Repository interface {
 	DeleteLandingBlock(ctx context.Context, id string) error
 	ReorderLandingBlocks(ctx context.Context, orderedIDs []string) error
 
+	// Fase 6 — Automação WhatsApp (Status e Reenvio de Comprovantes)
+	UpdateReceiptWhatsAppStatus(ctx context.Context, receiptID, status string) error
+	GetReceiptByID(ctx context.Context, receiptID string) (*Receipt, error)
+	ListRecentReceipts(ctx context.Context, limit int) ([]Receipt, error)
+
 	// CheckAndReserve tenta reservar um número de forma transacional com TTL.
 	CheckAndReserve(ctx context.Context, number int, email, whatsapp string, amount float64, ttl time.Duration) (*Reservation, error)
 

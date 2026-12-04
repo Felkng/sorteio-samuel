@@ -17,6 +17,7 @@ import (
 	"sorteio_samuel/internal/database"
 	"sorteio_samuel/internal/mercadopago"
 	"sorteio_samuel/internal/raffle"
+	"sorteio_samuel/internal/whatsapp"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -110,9 +111,15 @@ type AdminReorderLandingRequest struct {
 	IDs []string `json:"ids" binding:"required,min=1"`
 }
 
+type AdminWhatsAppTestRequest struct {
+	Phone   string `json:"phone" binding:"required"`
+	Message string `json:"message" binding:"required"`
+}
+
 type Server struct {
 	mpClient   *mercadopago.Client
 	raffleRepo raffle.Repository
+	waService  whatsapp.Service
 	jwtSecret  string
 	hmacSecret string
 	uploadsDir string
@@ -204,6 +211,11 @@ func (s *Server) SetupRouter() *gin.Engine {
 		adminGroup.PUT("/landing/reorder", s.handleAdminReorderLandingBlocks)
 		adminGroup.PUT("/landing/:id", s.handleAdminUpdateLandingBlock)
 		adminGroup.DELETE("/landing/:id", s.handleAdminDeleteLandingBlock)
+		adminGroup.GET("/whatsapp/status", s.handleAdminWhatsAppStatus)
+		adminGroup.POST("/whatsapp/connect", s.handleAdminWhatsAppConnect)
+		adminGroup.POST("/whatsapp/disconnect", s.handleAdminWhatsAppDisconnect)
+		adminGroup.POST("/whatsapp/resend/:receiptId", s.handleAdminWhatsAppResendReceipt)
+		adminGroup.POST("/whatsapp/test", s.handleAdminWhatsAppTest)
 		adminGroup.GET("/receipts/validate/:hash", s.handleAdminValidateReceipt)
 	}
 
@@ -588,6 +600,7 @@ func (s *Server) handleGetOrderStatus(c *gin.Context) {
 			txID := fmt.Sprintf("%d", payResp.ID)
 			if confirmed, confErr := s.raffleRepo.ConfirmOrderPayment(c.Request.Context(), txID, payResp.ExternalReference, s.hmacSecret); confErr == nil && confirmed != nil {
 				details = confirmed
+				s.dispatchReceiptsAsync(confirmed.Receipts)
 			}
 		}
 	}
@@ -744,6 +757,8 @@ func (s *Server) handleAdminPhysicalSale(c *gin.Context) {
 		}
 		return
 	}
+
+	s.dispatchReceiptsAsync(details.Receipts)
 
 	c.JSON(http.StatusCreated, gin.H{
 		"message":  "Venda física registrada e comprovantes oficiais emitidos!",
@@ -1033,6 +1048,139 @@ func (s *Server) handleAdminReorderLandingBlocks(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"blocks": blocks})
 }
 
+func (s *Server) dispatchReceiptsAsync(receiptList []raffle.Receipt) {
+	if s.waService == nil || len(receiptList) == 0 {
+		return
+	}
+	if !s.waService.Status().Connected {
+		return
+	}
+
+	pending := make([]raffle.Receipt, 0, len(receiptList))
+	for _, rc := range receiptList {
+		if rc.WhatsAppStatus == "" || rc.WhatsAppStatus == "not_sent" {
+			pending = append(pending, rc)
+		}
+	}
+	if len(pending) == 0 {
+		return
+	}
+
+	go func(items []raffle.Receipt) {
+		for idx, rc := range items {
+			if idx > 0 {
+				time.Sleep(600 * time.Millisecond)
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			err := s.waService.SendReceipt(ctx, rc)
+			cancel()
+
+			if err != nil {
+				log.Printf("[WhatsApp] Falha ao enviar comprovante #%d (%s): %v", rc.Number, rc.ID, err)
+				_ = s.raffleRepo.UpdateReceiptWhatsAppStatus(context.Background(), rc.ID, "failed")
+			} else {
+				log.Printf("[WhatsApp] Comprovante #%d enviado para %s", rc.Number, rc.BuyerWhatsApp)
+				_ = s.raffleRepo.UpdateReceiptWhatsAppStatus(context.Background(), rc.ID, "sent")
+			}
+		}
+	}(pending)
+}
+
+func (s *Server) handleAdminWhatsAppStatus(c *gin.Context) {
+	var status whatsapp.StatusInfo
+	if s.waService != nil {
+		status = s.waService.Status()
+	} else {
+		status = whatsapp.StatusInfo{Status: "disconnected", Connected: false, UpdatedAt: time.Now().UTC()}
+	}
+	recent, err := s.raffleRepo.ListRecentReceipts(c.Request.Context(), 50)
+	if err != nil {
+		recent = []raffle.Receipt{}
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"whatsapp": status,
+		"receipts": recent,
+	})
+}
+
+func (s *Server) handleAdminWhatsAppConnect(c *gin.Context) {
+	if s.waService == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "serviço de WhatsApp não inicializado"})
+		return
+	}
+	if err := s.waService.Connect(c.Request.Context()); err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"error": "erro ao iniciar conexão do WhatsApp: " + err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"message":  "Conexão iniciada",
+		"whatsapp": s.waService.Status(),
+	})
+}
+
+func (s *Server) handleAdminWhatsAppDisconnect(c *gin.Context) {
+	if s.waService == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "serviço de WhatsApp não inicializado"})
+		return
+	}
+	if err := s.waService.Disconnect(c.Request.Context()); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"message":  "WhatsApp desconectado com sucesso",
+		"whatsapp": s.waService.Status(),
+	})
+}
+
+func (s *Server) handleAdminWhatsAppResendReceipt(c *gin.Context) {
+	if s.waService == nil || !s.waService.Status().Connected {
+		c.JSON(http.StatusConflict, gin.H{"error": "conecte o WhatsApp primeiro para reenviar comprovantes"})
+		return
+	}
+
+	receiptID := c.Param("receiptId")
+	rc, err := s.raffleRepo.GetReceiptByID(c.Request.Context(), receiptID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	if rc == nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "comprovante não encontrado"})
+		return
+	}
+
+	if err := s.waService.SendReceipt(c.Request.Context(), *rc); err != nil {
+		_ = s.raffleRepo.UpdateReceiptWhatsAppStatus(c.Request.Context(), rc.ID, "failed")
+		c.JSON(http.StatusBadGateway, gin.H{"error": "falha ao enviar comprovante: " + err.Error()})
+		return
+	}
+
+	_ = s.raffleRepo.UpdateReceiptWhatsAppStatus(c.Request.Context(), rc.ID, "sent")
+	rc.WhatsAppStatus = "sent"
+	c.JSON(http.StatusOK, gin.H{
+		"message": "Comprovante reenviado via WhatsApp com sucesso!",
+		"receipt": rc,
+	})
+}
+
+func (s *Server) handleAdminWhatsAppTest(c *gin.Context) {
+	if s.waService == nil || !s.waService.Status().Connected {
+		c.JSON(http.StatusConflict, gin.H{"error": "conecte o WhatsApp primeiro para enviar mensagem de teste"})
+		return
+	}
+	var req AdminWhatsAppTestRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "informe o número de WhatsApp e a mensagem"})
+		return
+	}
+	if err := s.waService.SendText(c.Request.Context(), req.Phone, req.Message); err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"error": "falha ao enviar mensagem: " + err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"message": "Mensagem de teste enviada com sucesso!"})
+}
+
 func (s *Server) handleListNumbers(c *gin.Context) {
 	tickets, err := s.raffleRepo.ListTickets(c.Request.Context())
 	if err != nil {
@@ -1179,6 +1327,9 @@ func (s *Server) handleWebhook(c *gin.Context) {
 		txID := fmt.Sprintf("%d", payResp.ID)
 		if _, isOrder := raffle.ParseOrderExternalReference(payResp.ExternalReference); isOrder {
 			details, err := s.raffleRepo.ConfirmOrderPayment(c.Request.Context(), txID, payResp.ExternalReference, s.hmacSecret)
+			if err == nil && details != nil {
+				s.dispatchReceiptsAsync(details.Receipts)
+			}
 			c.JSON(http.StatusOK, gin.H{
 				"status":        "confirmed",
 				"type":          "order",
@@ -1344,6 +1495,17 @@ func main() {
 
 	mpClient := mercadopago.NewClient(accessToken, userID, webhookURL)
 	srv := NewServer(mpClient, repo, jwtSecret, hmacSecret)
+
+	waDBPath := strings.TrimSpace(os.Getenv("WHATSAPP_DB_PATH"))
+	if waDBPath == "" {
+		waDBPath = "./data/whatsapp.db"
+	}
+	if waSvc, err := whatsapp.NewWhatsMeowService(waDBPath); err != nil {
+		log.Printf("[WhatsApp] Aviso ao inicializar serviço whatsmeow: %v", err)
+	} else {
+		srv.waService = waSvc
+		defer waSvc.Close()
+	}
 
 	router := srv.SetupRouter()
 	log.Printf("Servidor Sorteio Online iniciado na porta :%s (Banco: %s)", port, dbPath)

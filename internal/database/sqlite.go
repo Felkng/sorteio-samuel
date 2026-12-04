@@ -2200,3 +2200,62 @@ func (r *SQLiteRepository) ReorderLandingBlocks(ctx context.Context, orderedIDs 
 	}
 	return tx.Commit()
 }
+
+// ============================================================================
+// Fase 6 — Automação WhatsApp (Status e Reenvio de Comprovantes)
+// ============================================================================
+
+func (r *SQLiteRepository) UpdateReceiptWhatsAppStatus(ctx context.Context, receiptID, status string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	_, err := r.db.ExecContext(ctx, `UPDATE receipts SET whatsapp_status = ? WHERE id = ?`, status, receiptID)
+	return err
+}
+
+func (r *SQLiteRepository) GetReceiptByID(ctx context.Context, receiptID string) (*raffle.Receipt, error) {
+	rc, err := scanEnrichedReceipt(r.db.QueryRowContext(ctx, `
+		SELECT rc.id, rc.ticket_id, rc.raffle_id, rc.order_id, rc.user_id,
+		       rc.number, rc.auth_hash, rc.whatsapp_status, rc.issued_at,
+		       rf.title, u.name, u.cpf, u.email, u.whatsapp
+		FROM receipts rc
+		LEFT JOIN raffles rf ON rc.raffle_id = rf.id
+		LEFT JOIN users u ON rc.user_id = u.id
+		WHERE rc.id = ? LIMIT 1`, receiptID))
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return rc, nil
+}
+
+func (r *SQLiteRepository) ListRecentReceipts(ctx context.Context, limit int) ([]raffle.Receipt, error) {
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT rc.id, rc.ticket_id, rc.raffle_id, rc.order_id, rc.user_id,
+		       rc.number, rc.auth_hash, rc.whatsapp_status, rc.issued_at,
+		       rf.title, u.name, u.cpf, u.email, u.whatsapp
+		FROM receipts rc
+		LEFT JOIN raffles rf ON rc.raffle_id = rf.id
+		LEFT JOIN users u ON rc.user_id = u.id
+		ORDER BY rc.issued_at DESC, rc.number ASC
+		LIMIT ?`, limit)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list recent receipts: %w", err)
+	}
+	defer rows.Close()
+
+	result := make([]raffle.Receipt, 0)
+	for rows.Next() {
+		rc, err := scanEnrichedReceipt(rows)
+		if err != nil {
+			return nil, err
+		}
+		result = append(result, *rc)
+	}
+	return result, nil
+}

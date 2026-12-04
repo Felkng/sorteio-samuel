@@ -15,6 +15,7 @@ import (
 	"sorteio_samuel/internal/database"
 	"sorteio_samuel/internal/mercadopago"
 	"sorteio_samuel/internal/raffle"
+	"sorteio_samuel/internal/whatsapp"
 
 	"github.com/gin-gonic/gin"
 )
@@ -814,5 +815,119 @@ func TestPhase5AdminLandingCMSEndpoints(t *testing.T) {
 	router.ServeHTTP(wDel, reqDel)
 	if wDel.Code != http.StatusOK {
 		t.Fatalf("esperava 200 ao excluir bloco CMS, recebeu %d", wDel.Code)
+	}
+}
+
+type mockWhatsAppService struct {
+	connected    bool
+	sentReceipts []raffle.Receipt
+	sentTexts    []string
+}
+
+func (m *mockWhatsAppService) Status() whatsapp.StatusInfo {
+	if m.connected {
+		return whatsapp.StatusInfo{Status: "connected", Connected: true, Phone: "5511999990000"}
+	}
+	return whatsapp.StatusInfo{Status: "disconnected", Connected: false}
+}
+func (m *mockWhatsAppService) Connect(ctx context.Context) error {
+	m.connected = true
+	return nil
+}
+func (m *mockWhatsAppService) Disconnect(ctx context.Context) error {
+	m.connected = false
+	return nil
+}
+func (m *mockWhatsAppService) SendReceipt(ctx context.Context, rc raffle.Receipt) error {
+	m.sentReceipts = append(m.sentReceipts, rc)
+	return nil
+}
+func (m *mockWhatsAppService) SendText(ctx context.Context, phone, message string) error {
+	m.sentTexts = append(m.sentTexts, phone+":"+message)
+	return nil
+}
+func (m *mockWhatsAppService) Close() {}
+
+func TestPhase6WhatsAppAutomationEndpoints(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	mpClient := mercadopago.NewClient("APP_USR-TEST-TOKEN", "123456", "")
+	tmpDir := t.TempDir()
+	repo, err := database.NewSQLiteRepository(filepath.Join(tmpDir, "phase6.db"))
+	if err != nil {
+		t.Fatalf("erro ao criar repo: %v", err)
+	}
+	defer repo.Close()
+
+	jwtSecret := "phase6-jwt"
+	mockWA := &mockWhatsAppService{connected: false}
+	srv := NewServer(mpClient, repo, jwtSecret, "phase6-hmac")
+	srv.waService = mockWA
+	router := srv.SetupRouter()
+
+	userToken := registerTestUser(t, router)
+	adminUser, _ := repo.CreateUser(context.Background(), raffle.User{
+		Name: "Admin", CPF: "11144477735", Email: "admin@wa.com", WhatsApp: "11999990000", PasswordHash: "h", Role: raffle.UserRoleAdmin,
+	})
+	adminToken, _ := auth.GenerateToken(jwtSecret, adminUser.ID, string(raffle.UserRoleAdmin), time.Hour)
+
+	// 1. Usuário comum recebe 403 em /api/admin/whatsapp/status
+	reqForbid := httptest.NewRequest(http.MethodGet, "/api/admin/whatsapp/status", nil)
+	reqForbid.Header.Set("Authorization", "Bearer "+userToken)
+	wForbid := httptest.NewRecorder()
+	router.ServeHTTP(wForbid, reqForbid)
+	if wForbid.Code != http.StatusForbidden {
+		t.Fatalf("esperava 403 para usuário comum, recebeu %d", wForbid.Code)
+	}
+
+	// 2. Admin conecta WhatsApp
+	reqConn := httptest.NewRequest(http.MethodPost, "/api/admin/whatsapp/connect", nil)
+	reqConn.Header.Set("Authorization", "Bearer "+adminToken)
+	wConn := httptest.NewRecorder()
+	router.ServeHTTP(wConn, reqConn)
+	if wConn.Code != http.StatusOK || !mockWA.connected {
+		t.Fatalf("esperava 200 e conectado, recebeu %d", wConn.Code)
+	}
+
+	// 3. Venda física com WhatsApp conectado dispara envio automático em background
+	reqPhys := httptest.NewRequest(http.MethodPost, "/api/admin/raffles/raffle-samuel-01/physical-sale", bytes.NewBufferString(`{
+		"buyer":{"name":"Comprador WA","cpf":"52998224725","email":"comprador@wa.com","whatsapp":"(11) 98888-7777"},
+		"numbers":[11]
+	}`))
+	reqPhys.Header.Set("Content-Type", "application/json")
+	reqPhys.Header.Set("Authorization", "Bearer "+adminToken)
+	wPhys := httptest.NewRecorder()
+	router.ServeHTTP(wPhys, reqPhys)
+	if wPhys.Code != http.StatusCreated {
+		t.Fatalf("esperava 201 na venda física, recebeu %d: %s", wPhys.Code, wPhys.Body.String())
+	}
+	var physResp struct {
+		Receipts []raffle.Receipt `json:"receipts"`
+	}
+	_ = json.Unmarshal(wPhys.Body.Bytes(), &physResp)
+
+	// Aguardar goroutine assíncrona concluir e gravar status 'sent'
+	time.Sleep(150 * time.Millisecond)
+	rcDB, _ := repo.GetReceiptByID(context.Background(), physResp.Receipts[0].ID)
+	if rcDB == nil || rcDB.WhatsAppStatus != "sent" {
+		t.Fatalf("esperava whatsapp_status='sent' após disparo automático, obteve: %+v", rcDB)
+	}
+
+	// 4. Testar envio de mensagem de teste e reenvio manual
+	reqTest := httptest.NewRequest(http.MethodPost, "/api/admin/whatsapp/test", bytes.NewBufferString(`{"phone":"11988887777","message":"Olá teste"}`))
+	reqTest.Header.Set("Content-Type", "application/json")
+	reqTest.Header.Set("Authorization", "Bearer "+adminToken)
+	wTest := httptest.NewRecorder()
+	router.ServeHTTP(wTest, reqTest)
+	if wTest.Code != http.StatusOK || len(mockWA.sentTexts) != 1 {
+		t.Fatalf("esperava 200 no teste de envio, recebeu %d", wTest.Code)
+	}
+
+	reqResend := httptest.NewRequest(http.MethodPost, "/api/admin/whatsapp/resend/"+physResp.Receipts[0].ID, nil)
+	reqResend.Header.Set("Authorization", "Bearer "+adminToken)
+	wResend := httptest.NewRecorder()
+	router.ServeHTTP(wResend, reqResend)
+	if wResend.Code != http.StatusOK {
+		t.Fatalf("esperava 200 no reenvio, recebeu %d: %s", wResend.Code, wResend.Body.String())
 	}
 }
