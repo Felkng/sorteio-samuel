@@ -12,6 +12,7 @@ import DashboardOutlinedIcon from '@mui/icons-material/DashboardOutlined';
 import ConfirmationNumberOutlinedIcon from '@mui/icons-material/ConfirmationNumberOutlined';
 import PeopleOutlineIcon from '@mui/icons-material/PeopleOutline';
 import AutoStoriesOutlinedIcon from '@mui/icons-material/AutoStoriesOutlined';
+import WhatsAppIcon from '@mui/icons-material/WhatsApp';
 import QrCodeScannerIcon from '@mui/icons-material/QrCodeScanner';
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
 import { Link as RouterLink, Navigate, useLocation } from 'react-router-dom';
@@ -22,6 +23,7 @@ const ADMIN_NAV = [
   { label: 'Sorteios', to: '/admin/sorteios', exact: false, icon: <ConfirmationNumberOutlinedIcon fontSize="small" /> },
   { label: 'Usuários', to: '/admin/usuarios', exact: false, icon: <PeopleOutlineIcon fontSize="small" /> },
   { label: 'História', to: '/admin/landing', exact: false, icon: <AutoStoriesOutlinedIcon fontSize="small" /> },
+  { label: 'WhatsApp', to: '/admin/whatsapp', exact: false, icon: <WhatsAppIcon fontSize="small" /> },
   { label: 'Validar QR', to: '/admin/validar', exact: true, icon: <QrCodeScannerIcon fontSize="small" /> },
 ];
 

@@ -238,3 +238,34 @@ export function reorderAdminLandingBlocks(ids) {
     body: JSON.stringify({ ids }),
   });
 }
+
+// Fase 6 — Automação WhatsApp (whatsmeow)
+export function getAdminWhatsAppStatus() {
+  return request('/api/admin/whatsapp/status');
+}
+
+export function connectAdminWhatsApp() {
+  return request('/api/admin/whatsapp/connect', {
+    method: 'POST',
+  });
+}
+
+export function disconnectAdminWhatsApp() {
+  return request('/api/admin/whatsapp/disconnect', {
+    method: 'POST',
+  });
+}
+
+export function resendAdminReceiptWhatsApp(receiptId) {
+  return request(`/api/admin/whatsapp/resend/${encodeURIComponent(receiptId)}`, {
+    method: 'POST',
+  });
+}
+
+export function sendAdminWhatsAppTest({ phone, message }) {
+  return request('/api/admin/whatsapp/test', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ phone, message }),
+  });
+}
