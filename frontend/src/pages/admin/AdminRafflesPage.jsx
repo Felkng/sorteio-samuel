@@ -17,11 +17,13 @@ import {
 import AddIcon from '@mui/icons-material/Add';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import SettingsOutlinedIcon from '@mui/icons-material/SettingsOutlined';
+import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import { Link as RouterLink } from 'react-router-dom';
 import AdminLayout from '../../components/layout/AdminLayout';
 import StatusBadge from '../../components/common/StatusBadge';
 import MediaUploadField from '../../components/common/MediaUploadField';
-import { createAdminRaffle, getAdminRaffles, updateAdminRaffle } from '../../services/api';
+import DeleteRaffleDialog from '../../components/admin/DeleteRaffleDialog';
+import { createAdminRaffle, deleteAdminRaffle, getAdminRaffles, updateAdminRaffle } from '../../services/api';
 import { useNotification } from '../../contexts/NotificationContext';
 
 const INITIAL_FORM = {
@@ -59,6 +61,22 @@ export default function AdminRafflesPage() {
   const [editingId, setEditingId] = useState(null);
   const [form, setForm] = useState(INITIAL_FORM);
   const [saving, setSaving] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleting, setDeleting] = useState(false);
+
+  const handleConfirmDelete = async (rf) => {
+    setDeleting(true);
+    try {
+      await deleteAdminRaffle(rf.id);
+      notifySuccess(`Sorteio "${rf.title}" apagado com sucesso.`);
+      setDeleteTarget(null);
+      await loadRaffles();
+    } catch (err) {
+      notifyError(err.message || 'Erro ao apagar sorteio.');
+    } finally {
+      setDeleting(false);
+    }
+  };
 
   const loadRaffles = useCallback(async () => {
     try {
@@ -218,6 +236,16 @@ export default function AdminRafflesPage() {
                 <Button
                   size="small"
                   variant="outlined"
+                  color="error"
+                  startIcon={<DeleteOutlineIcon fontSize="small" />}
+                  onClick={() => setDeleteTarget(rf)}
+                  sx={{ borderRadius: 2 }}
+                >
+                  Apagar
+                </Button>
+                <Button
+                  size="small"
+                  variant="outlined"
                   startIcon={<EditOutlinedIcon fontSize="small" />}
                   onClick={() => handleOpenEdit(rf)}
                   sx={{ borderRadius: 2 }}
@@ -353,6 +381,14 @@ export default function AdminRafflesPage() {
           </DialogActions>
         </Box>
       </Dialog>
+
+      <DeleteRaffleDialog
+        open={Boolean(deleteTarget)}
+        raffle={deleteTarget}
+        deleting={deleting}
+        onClose={() => setDeleteTarget(null)}
+        onConfirm={handleConfirmDelete}
+      />
     </AdminLayout>
   );
 }

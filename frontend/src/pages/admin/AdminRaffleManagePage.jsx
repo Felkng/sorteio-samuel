@@ -41,13 +41,16 @@ import SearchIcon from '@mui/icons-material/Search';
 import CloseIcon from '@mui/icons-material/Close';
 import WhatsAppIcon from '@mui/icons-material/WhatsApp';
 import EmailOutlinedIcon from '@mui/icons-material/EmailOutlined';
-import { Link as RouterLink, useParams } from 'react-router-dom';
+import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
+import { Link as RouterLink, useNavigate, useParams } from 'react-router-dom';
 import AdminLayout from '../../components/layout/AdminLayout';
 import StatusBadge from '../../components/common/StatusBadge';
 import ReceiptCard from '../../components/common/ReceiptCard';
+import DeleteRaffleDialog from '../../components/admin/DeleteRaffleDialog';
 import {
   closeAdminRaffle,
   createAdminPhysicalSale,
+  deleteAdminRaffle,
   drawAdminRaffle,
   getAdminRaffleParticipants,
   getAdminUsers,
@@ -62,7 +65,10 @@ function formatBRL(value) {
 
 export default function AdminRaffleManagePage() {
   const { id } = useParams();
+  const navigate = useNavigate();
   const { notifySuccess, notifyError } = useNotification();
+  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
+  const [deletingRaffle, setDeletingRaffle] = useState(false);
 
   const [tab, setTab] = useState(0);
   const [raffle, setRaffle] = useState(null);
@@ -283,14 +289,27 @@ export default function AdminRaffleManagePage() {
       title={raffle ? raffle.title : 'Gerenciar Sorteio'}
       subtitle={raffle ? `Operação de venda física, lista de participantes e apuração oficial.` : undefined}
       action={
-        <Button
-          component={RouterLink}
-          to="/admin/sorteios"
-          startIcon={<ArrowBackIcon />}
-          sx={{ borderRadius: 2 }}
-        >
-          Voltar aos Sorteios
-        </Button>
+        <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+          {raffle && (
+            <Button
+              variant="outlined"
+              color="error"
+              startIcon={<DeleteOutlineIcon fontSize="small" />}
+              onClick={() => setDeleteDialogOpen(true)}
+              sx={{ borderRadius: 2 }}
+            >
+              Apagar Sorteio
+            </Button>
+          )}
+          <Button
+            component={RouterLink}
+            to="/admin/sorteios"
+            startIcon={<ArrowBackIcon />}
+            sx={{ borderRadius: 2 }}
+          >
+            Voltar aos Sorteios
+          </Button>
+        </Stack>
       }
     >
       {loading ? (
@@ -812,6 +831,26 @@ export default function AdminRaffleManagePage() {
           </Button>
         </DialogActions>
       </Dialog>
+
+      <DeleteRaffleDialog
+        open={deleteDialogOpen}
+        raffle={raffle}
+        deleting={deletingRaffle}
+        onClose={() => setDeleteDialogOpen(false)}
+        onConfirm={async (rf) => {
+          setDeletingRaffle(true);
+          try {
+            await deleteAdminRaffle(rf.id);
+            notifySuccess(`Sorteio "${rf.title}" apagado com sucesso.`);
+            setDeleteDialogOpen(false);
+            navigate('/admin/sorteios', { replace: true });
+          } catch (err) {
+            notifyError(err.message || 'Erro ao apagar sorteio.');
+          } finally {
+            setDeletingRaffle(false);
+          }
+        }}
+      />
     </AdminLayout>
   );
 }

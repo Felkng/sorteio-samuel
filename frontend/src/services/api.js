@@ -174,6 +174,12 @@ export function closeAdminRaffle(id) {
   });
 }
 
+export function deleteAdminRaffle(id) {
+  return request(`/api/admin/raffles/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+}
+
 export function drawAdminRaffle(id, payload) {
   return request(`/api/admin/raffles/${encodeURIComponent(id)}/draw`, {
     method: 'POST',
