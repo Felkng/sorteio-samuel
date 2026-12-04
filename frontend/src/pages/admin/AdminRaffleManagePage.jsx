@@ -289,27 +289,14 @@ export default function AdminRaffleManagePage() {
       title={raffle ? raffle.title : 'Gerenciar Sorteio'}
       subtitle={raffle ? `Operação de venda física, lista de participantes e apuração oficial.` : undefined}
       action={
-        <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
-          {raffle && (
-            <Button
-              variant="outlined"
-              color="error"
-              startIcon={<DeleteOutlineIcon fontSize="small" />}
-              onClick={() => setDeleteDialogOpen(true)}
-              sx={{ borderRadius: 2 }}
-            >
-              Apagar Sorteio
-            </Button>
-          )}
-          <Button
-            component={RouterLink}
-            to="/admin/sorteios"
-            startIcon={<ArrowBackIcon />}
-            sx={{ borderRadius: 2 }}
-          >
-            Voltar aos Sorteios
-          </Button>
-        </Stack>
+        <Button
+          component={RouterLink}
+          to="/admin/sorteios"
+          startIcon={<ArrowBackIcon />}
+          sx={{ borderRadius: 2 }}
+        >
+          Voltar aos Sorteios
+        </Button>
       }
     >
       {loading ? (
@@ -798,6 +785,42 @@ export default function AdminRaffleManagePage() {
                       </Box>
                     </>
                   )}
+
+                  <Divider />
+
+                  <Paper
+                    variant="outlined"
+                    sx={{
+                      p: 2.5,
+                      borderRadius: 2,
+                      borderColor: 'error.main',
+                    }}
+                  >
+                    <Stack
+                      direction={{ xs: 'column', sm: 'row' }}
+                      justifyContent="space-between"
+                      alignItems={{ xs: 'flex-start', sm: 'center' }}
+                      spacing={2}
+                    >
+                      <Box>
+                        <Typography variant="subtitle1" fontWeight={700} color="error.main">
+                          Apagar este sorteio
+                        </Typography>
+                        <Typography variant="body2" color="text.secondary">
+                          Remove permanentemente o sorteio, pedidos, bilhetes e comprovantes vinculados.
+                        </Typography>
+                      </Box>
+                      <Button
+                        variant="outlined"
+                        color="error"
+                        startIcon={<DeleteOutlineIcon fontSize="small" />}
+                        onClick={() => setDeleteDialogOpen(true)}
+                        sx={{ borderRadius: 2, flexShrink: 0 }}
+                      >
+                        Apagar Sorteio
+                      </Button>
+                    </Stack>
+                  </Paper>
                 </Stack>
               )}
             </Box>
