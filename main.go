@@ -199,6 +199,7 @@ func (s *Server) SetupRouter() *gin.Engine {
 		adminGroup.GET("/raffles", s.handleAdminListRaffles)
 		adminGroup.POST("/raffles", s.handleAdminCreateRaffle)
 		adminGroup.PUT("/raffles/:id", s.handleAdminUpdateRaffle)
+		adminGroup.DELETE("/raffles/:id", s.handleAdminDeleteRaffle)
 		adminGroup.GET("/raffles/:id/participants", s.handleAdminRaffleParticipants)
 		adminGroup.POST("/raffles/:id/physical-sale", s.handleAdminPhysicalSale)
 		adminGroup.POST("/raffles/:id/close", s.handleAdminCloseRaffle)
@@ -703,6 +704,28 @@ func (s *Server) handleAdminUpdateRaffle(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"raffle": updated})
+}
+
+func (s *Server) handleAdminDeleteRaffle(c *gin.Context) {
+	id := strings.TrimSpace(c.Param("id"))
+	if id == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "ID do sorteio é obrigatório"})
+		return
+	}
+
+	if err := s.raffleRepo.DeleteRaffle(c.Request.Context(), id); err != nil {
+		if errors.Is(err, raffle.ErrRaffleNotFound) {
+			c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"message": "Sorteio excluído com sucesso.",
+		"id":      id,
+	})
 }
 
 func (s *Server) handleAdminRaffleParticipants(c *gin.Context) {

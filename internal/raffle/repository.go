@@ -297,6 +297,7 @@ type Repository interface {
 	ListAllRaffles(ctx context.Context) ([]Raffle, error)
 	CreateRaffle(ctx context.Context, rf Raffle) (*Raffle, error)
 	UpdateRaffle(ctx context.Context, rf Raffle) (*Raffle, error)
+	DeleteRaffle(ctx context.Context, raffleID string) error
 	ListRaffleParticipants(ctx context.Context, raffleID string) ([]ParticipantTicket, error)
 	CreatePhysicalSaleTx(ctx context.Context, raffleID string, buyer PhysicalBuyerInput, numbers []int, quantity int, hmacSecret string) (*OrderDetails, error)
 	CloseRaffle(ctx context.Context, raffleID string) (*Raffle, error)

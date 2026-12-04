@@ -931,3 +931,110 @@ func TestPhase6WhatsAppAutomationEndpoints(t *testing.T) {
 		t.Fatalf("esperava 200 no reenvio, recebeu %d: %s", wResend.Code, wResend.Body.String())
 	}
 }
+
+func TestAdminDeleteRaffleEndpoint(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	repo, err := database.NewSQLiteRepository(filepath.Join(t.TempDir(), "test_delete_raffle.db"))
+	if err != nil {
+		t.Fatalf("erro criando sqlite: %v", err)
+	}
+	defer repo.Close()
+
+	mpClient := mercadopago.NewClient("APP_USR-TEST-TOKEN", "123456", "")
+	srv := NewServer(mpClient, repo, "test-jwt-secret", "test-hmac-secret")
+	srv.waService = &mockWhatsAppService{connected: false}
+	router := srv.SetupRouter()
+
+	adminUser, _ := repo.CreateUser(context.Background(), raffle.User{
+		ID:           "admin-del-1",
+		Name:         "Admin Delete",
+		CPF:          "11144477735",
+		Email:        "admin-del@example.com",
+		WhatsApp:     "11999990000",
+		PasswordHash: "hashed",
+		Role:         raffle.UserRoleAdmin,
+	})
+	adminToken, _ := auth.GenerateToken("test-jwt-secret", adminUser.ID, string(adminUser.Role), 24*time.Hour)
+
+	normalUser, _ := repo.CreateUser(context.Background(), raffle.User{
+		ID:           "user-del-1",
+		Name:         "User Comum",
+		CPF:          "52998224725",
+		Email:        "user-del@example.com",
+		WhatsApp:     "11988881111",
+		PasswordHash: "hashed",
+		Role:         raffle.UserRoleUser,
+	})
+	userToken, _ := auth.GenerateToken("test-jwt-secret", normalUser.ID, string(normalUser.Role), 24*time.Hour)
+
+	// 1. Criar sorteio + venda física vinculada (gera pedido, bilhete e comprovante)
+	reqCreate := httptest.NewRequest(http.MethodPost, "/api/admin/raffles", bytes.NewBufferString(`{
+		"title": "Sorteio Temporário",
+		"ticket_price": 5.0,
+		"range_mode": "fixed",
+		"range_start": 1,
+		"range_end": 50,
+		"status": "active"
+	}`))
+	reqCreate.Header.Set("Content-Type", "application/json")
+	reqCreate.Header.Set("Authorization", "Bearer "+adminToken)
+	wCreate := httptest.NewRecorder()
+	router.ServeHTTP(wCreate, reqCreate)
+	if wCreate.Code != http.StatusCreated {
+		t.Fatalf("esperava 201 criando sorteio, recebeu %d: %s", wCreate.Code, wCreate.Body.String())
+	}
+	var createResp struct {
+		Raffle raffle.Raffle `json:"raffle"`
+	}
+	_ = json.Unmarshal(wCreate.Body.Bytes(), &createResp)
+	raffleID := createResp.Raffle.ID
+
+	reqPhys := httptest.NewRequest(http.MethodPost, "/api/admin/raffles/"+raffleID+"/physical-sale", bytes.NewBufferString(`{
+		"buyer": {"user_id": "user-del-1"},
+		"numbers": [7]
+	}`))
+	reqPhys.Header.Set("Content-Type", "application/json")
+	reqPhys.Header.Set("Authorization", "Bearer "+adminToken)
+	wPhys := httptest.NewRecorder()
+	router.ServeHTTP(wPhys, reqPhys)
+	if wPhys.Code != http.StatusCreated {
+		t.Fatalf("esperava 201 na venda física, recebeu %d: %s", wPhys.Code, wPhys.Body.String())
+	}
+
+	// 2. Usuário comum recebe 403 Forbidden
+	reqForbidden := httptest.NewRequest(http.MethodDelete, "/api/admin/raffles/"+raffleID, nil)
+	reqForbidden.Header.Set("Authorization", "Bearer "+userToken)
+	wForbidden := httptest.NewRecorder()
+	router.ServeHTTP(wForbidden, reqForbidden)
+	if wForbidden.Code != http.StatusForbidden {
+		t.Fatalf("esperava 403 para usuário comum, recebeu %d", wForbidden.Code)
+	}
+
+	// 3. Admin apaga o sorteio com sucesso (200)
+	reqDel := httptest.NewRequest(http.MethodDelete, "/api/admin/raffles/"+raffleID, nil)
+	reqDel.Header.Set("Authorization", "Bearer "+adminToken)
+	wDel := httptest.NewRecorder()
+	router.ServeHTTP(wDel, reqDel)
+	if wDel.Code != http.StatusOK {
+		t.Fatalf("esperava 200 ao apagar sorteio, recebeu %d: %s", wDel.Code, wDel.Body.String())
+	}
+
+	// 4. Sorteio e comprovantes vinculados não existem mais
+	rfAfter, _ := repo.GetRaffleByID(context.Background(), raffleID)
+	if rfAfter != nil {
+		t.Fatalf("esperava sorteio removido do banco, ainda existe: %+v", rfAfter)
+	}
+	rcsAfter, _ := repo.ListReceiptsByUser(context.Background(), normalUser.ID)
+	if len(rcsAfter) != 0 {
+		t.Fatalf("esperava 0 comprovantes restantes do sorteio apagado, obteve %d", len(rcsAfter))
+	}
+
+	// 5. Segunda tentativa de exclusão retorna 404
+	reqDelAgain := httptest.NewRequest(http.MethodDelete, "/api/admin/raffles/"+raffleID, nil)
+	reqDelAgain.Header.Set("Authorization", "Bearer "+adminToken)
+	wDelAgain := httptest.NewRecorder()
+	router.ServeHTTP(wDelAgain, reqDelAgain)
+	if wDelAgain.Code != http.StatusNotFound {
+		t.Fatalf("esperava 404 ao apagar sorteio inexistente, recebeu %d", wDelAgain.Code)
+	}
+}

@@ -1611,6 +1611,43 @@ func (r *SQLiteRepository) ListRaffleParticipants(ctx context.Context, raffleID 
 	return result, nil
 }
 
+func (r *SQLiteRepository) DeleteRaffle(ctx context.Context, raffleID string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	tx, err := r.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelSerializable})
+	if err != nil {
+		return fmt.Errorf("failed to start delete raffle transaction: %w", err)
+	}
+	defer tx.Rollback()
+
+	var exists int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(1) FROM raffles WHERE id = ?`, raffleID).Scan(&exists); err != nil {
+		return fmt.Errorf("failed to check raffle existence: %w", err)
+	}
+	if exists == 0 {
+		return raffle.ErrRaffleNotFound
+	}
+
+	if _, err := tx.ExecContext(ctx, `DELETE FROM receipts WHERE raffle_id = ?`, raffleID); err != nil {
+		return fmt.Errorf("failed to delete raffle receipts: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM raffle_tickets WHERE raffle_id = ?`, raffleID); err != nil {
+		return fmt.Errorf("failed to delete raffle tickets: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM orders WHERE raffle_id = ?`, raffleID); err != nil {
+		return fmt.Errorf("failed to delete raffle orders: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM raffles WHERE id = ?`, raffleID); err != nil {
+		return fmt.Errorf("failed to delete raffle: %w", err)
+	}
+
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("failed to commit delete raffle transaction: %w", err)
+	}
+	return nil
+}
+
 func (r *SQLiteRepository) CreatePhysicalSaleTx(ctx context.Context, raffleID string, buyer raffle.PhysicalBuyerInput, numbers []int, quantity int, hmacSecret string) (*raffle.OrderDetails, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
