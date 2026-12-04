@@ -23,6 +23,8 @@ WORKDIR /app
 
 RUN apk --no-cache add ca-certificates tzdata
 
+ENV TZ=America/Sao_Paulo
+
 COPY --from=builder /app/server .
 COPY --from=builder /app/.env* ./
 

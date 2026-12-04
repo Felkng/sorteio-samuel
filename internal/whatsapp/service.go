@@ -75,6 +75,22 @@ func PhoneCandidatesBR(raw string) []string {
 	return candidates
 }
 
+var brasiliaLoc = loadBrasiliaLocation()
+
+func loadBrasiliaLocation() *time.Location {
+	loc, err := time.LoadLocation("America/Sao_Paulo")
+	if err != nil {
+		return time.FixedZone("BRT", -3*3600)
+	}
+	return loc
+}
+
+// FormatBrasiliaDateTime formata um timestamp no Horário de Brasília (UTC-3),
+// independentemente do fuso horário do servidor ou container.
+func FormatBrasiliaDateTime(t time.Time) string {
+	return t.In(brasiliaLoc).Format("02/01/2006 às 15:04")
+}
+
 // BuildReceiptCaption monta a mensagem amigável do comprovante oficial enviada no WhatsApp.
 func BuildReceiptCaption(rc raffle.Receipt) string {
 	title := strings.TrimSpace(rc.RaffleTitle)
@@ -82,7 +98,7 @@ func BuildReceiptCaption(rc raffle.Receipt) string {
 		title = "Sorteio Solidário do Samuel"
 	}
 	buyer := strings.TrimSpace(rc.BuyerName)
-	issued := rc.IssuedAt.Local().Format("02/01/2006 às 15:04")
+	issued := FormatBrasiliaDateTime(rc.IssuedAt)
 
 	var sb strings.Builder
 	sb.WriteString("🎟️ *Comprovante Oficial — ")

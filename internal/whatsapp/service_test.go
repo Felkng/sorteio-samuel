@@ -28,11 +28,17 @@ func TestBuildReceiptCaption(t *testing.T) {
 		BuyerName:   "Maria Silva",
 		Number:      42,
 		AuthHash:    "abcdef123456",
-		IssuedAt:    time.Date(2026, 12, 4, 15, 30, 0, 0, time.UTC),
+		IssuedAt:    time.Date(2026, 12, 4, 19, 30, 0, 0, time.UTC),
 	})
-	for _, want := range []string{"1º Sorteio Solidário", "Maria Silva", "#42", "abcdef123456"} {
+	for _, want := range []string{"1º Sorteio Solidário", "Maria Silva", "#42", "abcdef123456", "04/12/2026 às 16:30"} {
 		if !strings.Contains(caption, want) {
 			t.Fatalf("legenda deveria conter %q, obteve:\n%s", want, caption)
 		}
+	}
+
+	// Virada de dia em UTC deve recuar para o dia anterior no Horário de Brasília (UTC-3)
+	rollover := FormatBrasiliaDateTime(time.Date(2026, 12, 5, 1, 15, 0, 0, time.UTC))
+	if rollover != "04/12/2026 às 22:15" {
+		t.Fatalf("esperava 04/12/2026 às 22:15, obteve %s", rollover)
 	}
 }
