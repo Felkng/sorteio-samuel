@@ -15,6 +15,7 @@ import { getLandingBlocks } from '../../services/api';
 import MediaBlock from '../../components/common/MediaBlock';
 import PhotoGallery from '../../components/common/PhotoGallery';
 import AnimatedReveal from '../../components/common/AnimatedReveal';
+import { DoveIcon } from '../../components/common/BrandLogo';
 
 const fadeUp = keyframes`
   from {
@@ -125,12 +126,10 @@ export default function LandingPage() {
             animation: `${fadeUp} 0.6s ease-out both`,
           }}
         >
-          <Box
+          <DoveIcon
             sx={{
-              width: 8,
-              height: 8,
-              borderRadius: '50%',
-              bgcolor: 'primary.main',
+              fontSize: 16,
+              color: 'primary.main',
               animation: `${pulseSoft} 2.4s ease-in-out infinite`,
             }}
           />
