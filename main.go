@@ -542,11 +542,10 @@ func (s *Server) handleCreateRaffleOrder(c *gin.Context) {
 		description,
 	)
 	if err != nil {
-		if len(rawBody) > 0 {
-			c.Data(status, "application/json", rawBody)
-			return
+		if cancelErr := s.raffleRepo.CancelOrder(c.Request.Context(), details.Order.ID); cancelErr != nil {
+			log.Printf("[Order][Cancel] falha ao liberar cotas do pedido %s após erro do Mercado Pago: %v", details.Order.ID, cancelErr)
 		}
-		c.JSON(http.StatusBadGateway, gin.H{"error": err.Error()})
+		writeMercadoPagoError(c, "CreateRaffleOrder", extRef, user.Email, status, rawBody, err)
 		return
 	}
 
@@ -1248,11 +1247,10 @@ func (s *Server) handleCreatePixPayment(c *gin.Context) {
 		description,
 	)
 	if err != nil {
-		if len(rawBody) > 0 {
-			c.Data(status, "application/json", rawBody)
-			return
+		if cancelErr := s.raffleRepo.CancelReservation(c.Request.Context(), reservation.ID); cancelErr != nil {
+			log.Printf("[Reservation][Cancel] falha ao liberar reserva %s após erro do Mercado Pago: %v", reservation.ID, cancelErr)
 		}
-		c.JSON(http.StatusBadGateway, gin.H{"error": err.Error()})
+		writeMercadoPagoError(c, "CreatePixPayment", reservation.ExternalReference, user.Email, status, rawBody, err)
 		return
 	}
 
@@ -1285,11 +1283,7 @@ func (s *Server) handleGetPaymentStatus(c *gin.Context) {
 	paymentID := c.Param("id")
 	payResp, rawBody, status, err := s.mpClient.GetPayment(c.Request.Context(), paymentID)
 	if err != nil {
-		if len(rawBody) > 0 {
-			c.Data(status, "application/json", rawBody)
-			return
-		}
-		c.JSON(http.StatusBadGateway, gin.H{"error": err.Error()})
+		writeMercadoPagoError(c, "GetPayment", paymentID, "", status, rawBody, err)
 		return
 	}
 
@@ -1471,6 +1465,33 @@ func seedAdminIfConfigured(ctx context.Context, repo raffle.Repository) {
 		return
 	}
 	log.Printf("[Seed Admin] Conta administradora inicial criada (%s)", email)
+}
+
+func writeMercadoPagoError(c *gin.Context, op, ref, payerEmail string, status int, rawBody []byte, err error) {
+	log.Printf("[MercadoPago][%s] erro ref=%s payer=%s status=%d err=%v body=%s", op, ref, payerEmail, status, err, strings.TrimSpace(string(rawBody)))
+
+	userMsg, parsed := mercadopago.FormatAPIErrorMessage(status, rawBody, err)
+	respStatus := status
+	if respStatus < 400 || respStatus > 599 {
+		respStatus = http.StatusBadGateway
+	}
+
+	payload := gin.H{
+		"error":     userMsg,
+		"mp_status": status,
+	}
+	if parsed != nil {
+		if parsed.Error != "" {
+			payload["mp_error"] = parsed.Error
+		}
+		if parsed.Message != "" {
+			payload["mp_message"] = parsed.Message
+		}
+		if len(parsed.Cause) > 0 {
+			payload["mp_causes"] = parsed.Cause
+		}
+	}
+	c.JSON(respStatus, payload)
 }
 
 func main() {

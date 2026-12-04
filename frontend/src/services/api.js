@@ -23,6 +23,44 @@ export function setStoredToken(token) {
   }
 }
 
+function extractErrorMessage(data, status) {
+  if (data && typeof data === 'object') {
+    const rawError = typeof data.error === 'string' ? data.error.trim() : '';
+    const rawMessage = typeof data.message === 'string' ? data.message.trim() : '';
+    const isGenericCode = /^(bad_request|internal_server_error|unauthorized|forbidden|not_found)$/i.test(rawError);
+
+    if (rawError && !isGenericCode) {
+      return rawError;
+    }
+
+    const causeText = Array.isArray(data.cause)
+      ? data.cause
+          .map((c) => {
+            if (!c || typeof c !== 'object') return '';
+            const code = c.code !== undefined && c.code !== null ? `[${c.code}]` : '';
+            const desc = c.description ? String(c.description).trim() : '';
+            return [code, desc].filter(Boolean).join(' ');
+          })
+          .filter(Boolean)
+          .join('; ')
+      : '';
+
+    if (rawMessage && causeText) {
+      return `${rawMessage} (${causeText})`;
+    }
+    if (rawMessage) {
+      return rawMessage;
+    }
+    if (causeText) {
+      return causeText;
+    }
+    if (rawError) {
+      return rawError;
+    }
+  }
+  return `Erro na requisição (${status})`;
+}
+
 async function request(path, options = {}) {
   const token = getStoredToken();
   const headers = {
@@ -38,7 +76,7 @@ async function request(path, options = {}) {
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    throw new Error(data.error || `Erro na requisição (${res.status})`);
+    throw new Error(extractErrorMessage(data, res.status));
   }
   return data;
 }

@@ -286,6 +286,34 @@ func (r *SQLiteRepository) SavePaymentInfo(ctx context.Context, reservationID, t
 	return err
 }
 
+func (r *SQLiteRepository) CancelReservation(ctx context.Context, reservationID string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	now := time.Now().UTC()
+	tx, err := r.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelSerializable})
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE ticket_reservations
+		SET status = 'cancelled'
+		WHERE id = ? AND status = 'pending'`, reservationID); err != nil {
+		return fmt.Errorf("failed to cancel reservation: %w", err)
+	}
+
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE tickets
+		SET status = 'available', current_reservation_id = NULL, updated_at = ?
+		WHERE status = 'pending' AND current_reservation_id = ?`, now, reservationID); err != nil {
+		return fmt.Errorf("failed to release cancelled ticket: %w", err)
+	}
+
+	return tx.Commit()
+}
+
 func (r *SQLiteRepository) ConfirmPayment(ctx context.Context, transactionID, externalRef string) (*raffle.Reservation, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -1082,6 +1110,32 @@ func (r *SQLiteRepository) SaveOrderPaymentInfo(ctx context.Context, orderID, mp
 		mpPaymentID, qrCode, qrCodeBase64, ticketURL, orderID,
 	)
 	return err
+}
+
+func (r *SQLiteRepository) CancelOrder(ctx context.Context, orderID string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	tx, err := r.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelSerializable})
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE orders
+		SET status = 'cancelled'
+		WHERE id = ? AND status = 'pending'`, orderID); err != nil {
+		return fmt.Errorf("failed to cancel order: %w", err)
+	}
+
+	if _, err := tx.ExecContext(ctx, `
+		DELETE FROM raffle_tickets
+		WHERE order_id = ? AND status = 'pending'`, orderID); err != nil {
+		return fmt.Errorf("failed to release cancelled order tickets: %w", err)
+	}
+
+	return tx.Commit()
 }
 
 func (r *SQLiteRepository) ConfirmOrderPayment(ctx context.Context, mpPaymentID, externalRef, hmacSecret string) (*raffle.OrderDetails, error) {

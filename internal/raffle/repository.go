@@ -286,6 +286,7 @@ type Repository interface {
 	CreateFixedOrderTx(ctx context.Context, raffleID, userID string, numbers []int, ttl time.Duration) (*OrderDetails, error)
 	CreateUnlimitedOrderTx(ctx context.Context, raffleID, userID string, quantity int, ttl time.Duration) (*OrderDetails, error)
 	SaveOrderPaymentInfo(ctx context.Context, orderID, mpPaymentID, qrCode, qrCodeBase64, ticketURL string) error
+	CancelOrder(ctx context.Context, orderID string) error
 	ConfirmOrderPayment(ctx context.Context, mpPaymentID, externalRef, hmacSecret string) (*OrderDetails, error)
 	GetOrderDetails(ctx context.Context, orderID string) (*OrderDetails, error)
 	ListReceiptsByUser(ctx context.Context, userID string) ([]Receipt, error)
@@ -322,6 +323,9 @@ type Repository interface {
 
 	// SavePaymentInfo atualiza a reserva com os dados gerados pelo Mercado Pago (QR Code e transaction_id).
 	SavePaymentInfo(ctx context.Context, reservationID, transactionID, qrCode, qrCodeBase64, ticketURL string) error
+
+	// CancelReservation cancela uma reserva pendente e libera imediatamente o bilhete.
+	CancelReservation(ctx context.Context, reservationID string) error
 
 	// ConfirmPayment confirma o pagamento do bilhete após aprovação do Mercado Pago.
 	ConfirmPayment(ctx context.Context, transactionID, externalRef string) (*Reservation, error)

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -1036,5 +1037,73 @@ func TestAdminDeleteRaffleEndpoint(t *testing.T) {
 	router.ServeHTTP(wDelAgain, reqDelAgain)
 	if wDelAgain.Code != http.StatusNotFound {
 		t.Fatalf("esperava 404 ao apagar sorteio inexistente, recebeu %d", wDelAgain.Code)
+	}
+}
+
+func TestCreateRaffleOrder_MercadoPagoErrorCancelsReservationAndFormatsError(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	repo, err := database.NewSQLiteRepository(filepath.Join(t.TempDir(), "test_mp_err.db"))
+	if err != nil {
+		t.Fatalf("erro criando sqlite: %v", err)
+	}
+	defer repo.Close()
+
+	mockMP := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"cause":[{"code":13253,"description":"Error in Financial Identity Use Case"}],"error":"bad_request","message":"Collector user without key enabled for QR rendernull","status":400}`))
+	}))
+	defer mockMP.Close()
+
+	mpClient := mercadopago.NewClient("APP_USR-TEST-TOKEN", "123456", "")
+	mpClient.BaseURL = mockMP.URL
+	srv := NewServer(mpClient, repo, "test-jwt-secret", "test-hmac-secret")
+	router := srv.SetupRouter()
+
+	user, _ := repo.CreateUser(context.Background(), raffle.User{
+		ID:           "user-mp-err-1",
+		Name:         "Comprador Teste",
+		CPF:          "52998224725",
+		Email:        "comprador@example.com",
+		WhatsApp:     "11988881111",
+		PasswordHash: "hashed",
+		Role:         raffle.UserRoleUser,
+	})
+	token, _ := auth.GenerateToken("test-jwt-secret", user.ID, string(user.Role), 24*time.Hour)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/raffles/raffle-samuel-01/orders", bytes.NewBufferString(`{"numbers":[5]}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+token)
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, req)
+
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("esperava 400, recebeu %d: %s", w.Code, w.Body.String())
+	}
+
+	var resp struct {
+		Error     string `json:"error"`
+		MPStatus  int    `json:"mp_status"`
+		MPMessage string `json:"mp_message"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("erro decodificando resposta: %v", err)
+	}
+	if !strings.Contains(resp.Error, "13253") || !strings.Contains(strings.ToLower(resp.Error), "chave pix") {
+		t.Fatalf("esperava mensagem amigável de chave PIX (13253), recebeu: %s", resp.Error)
+	}
+	if resp.MPStatus != http.StatusBadRequest || resp.MPMessage == "" {
+		t.Fatalf("esperava metadados mp_status e mp_message preenchidos, recebeu: %+v", resp)
+	}
+
+	// Confirma que o número 5 foi liberado imediatamente e não ficou travado como pending
+	tickets, err := repo.ListRaffleTickets(context.Background(), "raffle-samuel-01")
+	if err != nil {
+		t.Fatalf("erro listando tickets: %v", err)
+	}
+	for _, tk := range tickets {
+		if tk.Number == 5 && tk.Status == raffle.StatusPending {
+			t.Fatalf("esperava número 5 liberado após falha do Mercado Pago, mas ainda está pending")
+		}
 	}
 }
