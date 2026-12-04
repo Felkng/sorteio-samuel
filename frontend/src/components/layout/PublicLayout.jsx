@@ -30,6 +30,7 @@ import LogoutIcon from '@mui/icons-material/Logout';
 import { Link as RouterLink, useLocation } from 'react-router-dom';
 import { useThemeMode } from '../../contexts/ThemeModeContext';
 import { useAuth } from '../../contexts/AuthContext';
+import BrandLogo from '../common/BrandLogo';
 
 export default function PublicLayout({ children }) {
   const location = useLocation();
@@ -82,26 +83,7 @@ export default function PublicLayout({ children }) {
       >
         <Container maxWidth="lg">
           <Toolbar disableGutters sx={{ justifyContent: 'space-between', minHeight: 68 }}>
-            <Stack
-              component={RouterLink}
-              to="/"
-              direction="row"
-              alignItems="center"
-              spacing={1.25}
-              sx={{ textDecoration: 'none', color: 'text.primary', flexShrink: 0 }}
-            >
-              <Box
-                sx={{
-                  width: 10,
-                  height: 10,
-                  borderRadius: '50%',
-                  bgcolor: 'primary.main',
-                }}
-              />
-              <Typography variant="h6" fontWeight={700} letterSpacing="-0.02em">
-                Samuel
-              </Typography>
-            </Stack>
+            <BrandLogo />
 
             {/* Lado direito: links desktop + toggle tema único + CTA/menu mobile */}
             <Stack direction="row" alignItems="center" spacing={{ xs: 1, md: 1.25 }}>

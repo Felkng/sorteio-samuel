@@ -27,6 +27,12 @@ describe('PublicLayout — Navbar Transparente, Modo Escuro e Auth', () => {
     const header = screen.getByRole('banner');
     expect(header).toHaveStyle({ backgroundColor: 'rgba(0, 0, 0, 0)' });
 
+    const brandLink = screen.getByRole('link', { name: 'Ajude Samuel' });
+    expect(brandLink).toHaveAttribute('href', '/');
+    expect(screen.getByTestId('brand-dove-icon')).toBeInTheDocument();
+    expect(screen.getByText('Ajude')).toBeInTheDocument();
+    expect(screen.getByText('Samuel')).toBeInTheDocument();
+
     expect(screen.getByRole('link', { name: 'História' })).toHaveAttribute('href', '/');
     expect(screen.getByRole('link', { name: 'Entrar' })).toHaveAttribute('href', '/login');
     expect(screen.getByRole('link', { name: 'Sorteios' })).toHaveAttribute('href', '/sorteios');
