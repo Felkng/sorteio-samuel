@@ -20,21 +20,7 @@ import { validateAdminReceipt } from '../../services/api';
 import { formatCPF, formatWhatsApp } from '../../utils/masks';
 import QrScanner from '../../components/common/QrScanner';
 import AdminLayout from '../../components/layout/AdminLayout';
-
-function formatDateTime(value) {
-  if (!value) return '—';
-  try {
-    return new Date(value).toLocaleString('pt-BR', {
-      day: '2-digit',
-      month: '2-digit',
-      year: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-    });
-  } catch {
-    return String(value);
-  }
-}
+import { formatBrasiliaDateTime } from '../../utils/date';
 
 export default function AdminReceiptValidatorPage() {
   const { notifyError, notifySuccess } = useNotification();
@@ -195,7 +181,7 @@ export default function AdminReceiptValidatorPage() {
                     <strong>E-mail:</strong> {result.buyer?.email || result.receipt?.buyer_email || '—'}
                   </Typography>
                   <Typography variant="body2">
-                    <strong>Emitido em:</strong> {formatDateTime(result.receipt?.issued_at)}
+                    <strong>Emitido em:</strong> {formatBrasiliaDateTime(result.receipt?.issued_at)}
                   </Typography>
                 </Stack>
               </Stack>

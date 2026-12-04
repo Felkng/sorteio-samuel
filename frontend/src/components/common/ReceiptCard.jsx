@@ -15,21 +15,7 @@ import { QRCodeSVG } from 'qrcode.react';
 import { useNotification } from '../../contexts/NotificationContext';
 import { formatCPF, formatWhatsApp } from '../../utils/masks';
 import { copyTextToClipboard } from '../../utils/clipboard';
-
-function formatIssuedAt(value) {
-  if (!value) return '—';
-  try {
-    return new Date(value).toLocaleString('pt-BR', {
-      day: '2-digit',
-      month: '2-digit',
-      year: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-    });
-  } catch {
-    return String(value);
-  }
-}
+import { formatBrasiliaDateTime } from '../../utils/date';
 
 export default function ReceiptCard({ receipt, compact = false }) {
   const { notifySuccess, notifyError } = useNotification();
@@ -131,7 +117,7 @@ export default function ReceiptCard({ receipt, compact = false }) {
               <Typography variant="caption" color="text.secondary" display="block">
                 Emitido em
               </Typography>
-              <Typography variant="body2">{formatIssuedAt(receipt.issued_at)}</Typography>
+              <Typography variant="body2">{formatBrasiliaDateTime(receipt.issued_at)}</Typography>
             </Box>
 
             <Box>

@@ -31,19 +31,7 @@ import StatusBadge from '../../components/common/StatusBadge';
 import PasswordField from '../../components/common/PasswordField';
 import ReceiptCard from '../../components/common/ReceiptCard';
 import { formatCPF, formatWhatsApp, isValidEmail, isValidWhatsApp } from '../../utils/masks';
-
-function formatTicketDate(value) {
-  if (!value) return '';
-  try {
-    return new Date(value).toLocaleDateString('pt-BR', {
-      day: '2-digit',
-      month: 'short',
-      year: 'numeric',
-    });
-  } catch {
-    return '';
-  }
-}
+import { formatBrasiliaDateTime } from '../../utils/date';
 
 export default function ProfilePage() {
   const { user, isAuthenticated, setUser, logout } = useAuth();
@@ -318,7 +306,7 @@ export default function ProfilePage() {
                               <VerifiedOutlinedIcon sx={{ fontSize: 16, color: 'primary.main' }} />
                               <Typography variant="caption" color="text.secondary">
                                 {rc.issued_at
-                                  ? `Confirmado em ${formatTicketDate(rc.issued_at)}`
+                                  ? `Confirmado em ${formatBrasiliaDateTime(rc.issued_at)}`
                                   : 'Comprovante oficial disponível'}
                               </Typography>
                             </Stack>
